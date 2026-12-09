@@ -319,10 +319,10 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({
                       size="xs"
                     />
                   ))}
-                  {d.secondary_numbers.length > 0 && (
+                  {(d.secondary_numbers || []).length > 0 && (
                     <>
                       <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>+</span>
-                      {d.secondary_numbers.map((n, idx) => (
+                      {(d.secondary_numbers || []).map((n, idx) => (
                         <LotteryBall
                           key={`ds-${idx}`}
                           value={formatBallNumber(n, lotteryType, true)}

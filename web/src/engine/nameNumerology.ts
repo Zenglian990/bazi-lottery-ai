@@ -229,7 +229,7 @@ export function normalizeNameNumerologyFromApi(
     return analyzeNameNumerology(fallbackName);
   }
   return {
-    name: String(raw.name ?? fallbackName),
+    name: String(raw.name ?? raw.user_name ?? fallbackName),
     surname: raw.surname ? String(raw.surname) : undefined,
     given_name: raw.given_name ? String(raw.given_name) : undefined,
     sancai:

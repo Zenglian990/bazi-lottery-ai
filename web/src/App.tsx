@@ -446,8 +446,8 @@ export const App: React.FC = () => {
       void streamDivination({
         config: overrideCfg ?? aiConfig,
         lotteryType,
-        primaryNumbers: item.primary_numbers,
-        secondaryNumbers: item.secondary_numbers,
+        primaryNumbers: item.primary_numbers || [],
+        secondaryNumbers: item.secondary_numbers || [],
         destiny,
         userName: birthInput.userName || '缘主',
         ticketIndex: item.bet_index - 1,
@@ -474,8 +474,8 @@ export const App: React.FC = () => {
     const ticket: SavedTicket = {
       id: `tk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       lotteryType,
-      primaryNumbers: item.primary_numbers,
-      secondaryNumbers: item.secondary_numbers,
+      primaryNumbers: item.primary_numbers || [],
+      secondaryNumbers: item.secondary_numbers || [],
       strategy,
       createdAt: Date.now(),
     };
@@ -492,8 +492,8 @@ export const App: React.FC = () => {
     const additions: SavedTicket[] = items.map((item, idx) => ({
       id: `tk-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
       lotteryType,
-      primaryNumbers: item.primary_numbers,
-      secondaryNumbers: item.secondary_numbers,
+      primaryNumbers: item.primary_numbers || [],
+      secondaryNumbers: item.secondary_numbers || [],
       strategy,
       createdAt: now,
     }));

@@ -8,9 +8,139 @@ import type {
   RecommendStrategy,
   TodayFortune,
 } from '../types/domain';
-import { getShichenName } from '../engine/baziEngine';
+import {
+  BRANCH_ELEMENTS,
+  ELEMENT_ZH,
+  getShichenName,
+  STEM_ELEMENTS,
+} from '../engine/baziEngine';
 import { normalizeNameNumerologyFromApi } from '../engine/nameNumerology';
 import { DEFAULT_SERVER_URL } from './storage';
+
+const ELEM_KEY_TO_ZH: Record<string, string> = {
+  wood: '木',
+  fire: '火',
+  earth: '土',
+  metal: '金',
+  water: '水',
+  木: '木',
+  火: '火',
+  土: '土',
+  金: '金',
+  水: '水',
+};
+
+/** 规范化后端 /api/bazi/destiny 响应（补齐大运干支五行喜用高亮、五格字段兼容与数组安全兜底）。 */
+export function normalizeDestinyResponse(
+  raw: Record<string, unknown>,
+  fallbackName: string
+): BaziDestiny {
+  const data = raw as unknown as BaziDestiny & { name_numerology?: Record<string, unknown> };
+  const xiYong = Array.isArray(data.xi_yong_shen) ? data.xi_yong_shen : [];
+  const rawDayuns = Array.isArray(data.dayun_details) ? data.dayun_details : [];
+  const enrichedDayuns = rawDayuns.map((dy) => {
+    const gz = String(dy.gan_zhi || '');
+    const stemEl =
+      dy.stem_element || (gz.length >= 1 ? ELEMENT_ZH[STEM_ELEMENTS[gz[0]] ?? 'earth'] : '');
+    const branchEl =
+      dy.branch_element || (gz.length >= 2 ? ELEMENT_ZH[BRANCH_ELEMENTS[gz[1]] ?? 'earth'] : '');
+    const isFav =
+      typeof dy.is_favorable === 'boolean'
+        ? dy.is_favorable
+        : Boolean((stemEl && xiYong.includes(stemEl)) || (branchEl && xiYong.includes(branchEl)));
+    return {
+      ...dy,
+      gan_zhi: gz,
+      stem_element: stemEl,
+      branch_element: branchEl,
+      is_favorable: isFav,
+    };
+  });
+
+  return {
+    ...data,
+    lacking_elements: Array.isArray(data.lacking_elements) ? data.lacking_elements : [],
+    xi_yong_shen: xiYong,
+    ji_shen: Array.isArray(data.ji_shen) ? data.ji_shen : [],
+    dayun_details: enrichedDayuns,
+    calendar_warnings: Array.isArray(data.calendar_warnings) ? data.calendar_warnings : [],
+    name_numerology: normalizeNameNumerologyFromApi(data.name_numerology, fallbackName),
+    isOfflineComputed: false,
+  };
+}
+
+/** 规范化后端 /api/bazi/today-fortune 响应（适配 resonance_score/resonance_level/description 字段）。 */
+export function normalizeTodayFortuneResponse(raw: Record<string, unknown>): TodayFortune {
+  const data = raw as unknown as TodayFortune & {
+    resonance?: Record<string, unknown> | null;
+  };
+  const r = data.resonance;
+  let normalizedResonance: TodayFortune['resonance'] = null;
+  if (r && typeof r === 'object') {
+    const rawScore = Number(r.score ?? r.resonance_score ?? 0);
+    const pctScore =
+      rawScore > 0 && rawScore <= 1 ? Math.round(rawScore * 100) : Math.round(rawScore);
+    const level = String(r.level ?? r.resonance_level ?? '').trim() || '平稳';
+    const summary = String(r.summary ?? r.description ?? '').trim();
+    const luckyElements = Array.isArray(r.lucky_elements)
+      ? r.lucky_elements.map(String)
+      : Array.isArray(r.harmonious_elements)
+        ? r.harmonious_elements.map(String)
+        : undefined;
+    normalizedResonance = {
+      score: pctScore || 75,
+      level,
+      summary,
+      lucky_direction: r.lucky_direction ? String(r.lucky_direction) : data.cai_shen_position,
+      lucky_elements: luckyElements,
+    };
+  }
+  return {
+    ...data,
+    day_yi: Array.isArray(data.day_yi) ? data.day_yi : [],
+    day_ji: Array.isArray(data.day_ji) ? data.day_ji : [],
+    resonance: normalizedResonance,
+  };
+}
+
+/** 规范化后端 /api/bazi/recommend 响应（严防福彩3D secondary_numbers=null 崩溃并将五行分布统一转为中文键）。 */
+export function normalizeRecommendResponse(raw: Record<string, unknown>): RecommendResponse {
+  const data = raw as unknown as RecommendResponse;
+  const recs = Array.isArray(data.recommendations) ? data.recommendations : [];
+  const normalizedRecs = recs.map((item, idx) => {
+    const rawDist = item.wuxing_distribution && typeof item.wuxing_distribution === 'object'
+      ? item.wuxing_distribution
+      : {};
+    const zhDist: Record<string, number> = {};
+    for (const [k, v] of Object.entries(rawDist)) {
+      const zhKey = ELEM_KEY_TO_ZH[k.toLowerCase()] ?? ELEM_KEY_TO_ZH[k] ?? k;
+      zhDist[zhKey] = (zhDist[zhKey] || 0) + (Number(v) || 0);
+    }
+    return {
+      ...item,
+      bet_index: item.bet_index ?? idx + 1,
+      primary_numbers: Array.isArray(item.primary_numbers) ? item.primary_numbers.map(String) : [],
+      secondary_numbers: Array.isArray(item.secondary_numbers)
+        ? item.secondary_numbers.map(String)
+        : [],
+      wuxing_distribution: zhDist,
+      score_rationale: item.score_rationale || '',
+      classics_evidence: item.classics_evidence
+        ? {
+            ...item.classics_evidence,
+            auspicious_numbers: Array.isArray(item.classics_evidence.auspicious_numbers)
+              ? item.classics_evidence.auspicious_numbers
+              : [],
+          }
+        : null,
+    };
+  });
+  return {
+    ...data,
+    recommendations: normalizedRecs,
+    isOfflineComputed: false,
+  };
+}
 
 /** 校验用户配置的服务器地址（线上强制 HTTPS，仅本机开发允许 HTTP）。 */
 export function validateServerUrl(raw: string): { valid: boolean; valueOrError: string } {
@@ -125,15 +255,8 @@ export async function fetchDestiny(baseUrl: string, input: BirthInputState): Pro
     body: JSON.stringify(buildBaziPayload(input)),
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  const data = (await resp.json()) as BaziDestiny & { name_numerology?: Record<string, unknown> };
-  return {
-    ...data,
-    name_numerology: normalizeNameNumerologyFromApi(
-      data.name_numerology,
-      input.userName.trim() || '缘主'
-    ),
-    isOfflineComputed: false,
-  };
+  const data = (await resp.json()) as Record<string, unknown>;
+  return normalizeDestinyResponse(data, input.userName.trim() || '缘主');
 }
 
 export async function fetchTodayFortune(
@@ -147,7 +270,8 @@ export async function fetchTodayFortune(
     body: JSON.stringify(buildBaziPayload(input)),
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  return (await resp.json()) as TodayFortune;
+  const data = (await resp.json()) as Record<string, unknown>;
+  return normalizeTodayFortuneResponse(data);
 }
 
 export interface CloudRecommendParams {
@@ -192,8 +316,8 @@ export async function fetchRecommendation(
     body: JSON.stringify(body),
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  const data = (await resp.json()) as RecommendResponse;
-  return { ...data, isOfflineComputed: false };
+  const data = (await resp.json()) as Record<string, unknown>;
+  return normalizeRecommendResponse(data);
 }
 
 export async function fetchLotteryStats(

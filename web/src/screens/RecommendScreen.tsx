@@ -401,7 +401,7 @@ export const RecommendScreen: React.FC<RecommendScreenProps> = ({
                 const text = bets
                   .map(
                     (b) =>
-                      `第${b.bet_index}注: ${formatTicketLine(lotteryType, b.primary_numbers, b.secondary_numbers)}`
+                      `第${b.bet_index}注: ${formatTicketLine(lotteryType, b.primary_numbers || [], b.secondary_numbers || [])}`
                   )
                   .join('\n');
                 onCopy(`【曾练彩票助手 · ${spec.title}】\n${text}`);
@@ -416,7 +416,9 @@ export const RecommendScreen: React.FC<RecommendScreenProps> = ({
 
       {/* 推荐号码票面卡片列表 */}
       {bets.map((item) => {
-        const line = formatTicketLine(lotteryType, item.primary_numbers, item.secondary_numbers);
+        const safePrimary = item.primary_numbers || [];
+        const safeSecondary = item.secondary_numbers || [];
+        const line = formatTicketLine(lotteryType, safePrimary, safeSecondary);
         const showClassic = Boolean(expandedClassics[item.bet_index]);
         const elemPairs = Object.entries(item.wuxing_distribution || {}).filter(([, v]) => v > 0);
 
@@ -458,17 +460,17 @@ export const RecommendScreen: React.FC<RecommendScreenProps> = ({
 
             {/* 3D 彩球排布 */}
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 7, marginBottom: 11 }}>
-              {item.primary_numbers.map((num, idx) => (
+              {safePrimary.map((num, idx) => (
                 <LotteryBall
                   key={`bp-${idx}`}
                   value={formatBallNumber(num, lotteryType, false)}
                   variant={lotteryType === 'fc3d' || lotteryType === 'qxc' ? 'gold' : 'red'}
                 />
               ))}
-              {item.secondary_numbers.length > 0 && (
+              {safeSecondary.length > 0 && (
                 <>
                   <span style={{ color: 'var(--text-muted)', fontWeight: 800, fontSize: 15, margin: '0 2px' }}>+</span>
-                  {item.secondary_numbers.map((num, idx) => (
+                  {safeSecondary.map((num, idx) => (
                     <LotteryBall
                       key={`bs-${idx}`}
                       value={formatBallNumber(num, lotteryType, true)}
