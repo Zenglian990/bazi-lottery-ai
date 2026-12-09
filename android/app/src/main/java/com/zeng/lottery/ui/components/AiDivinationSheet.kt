@@ -439,7 +439,7 @@ private val STANDARD_DIVINATION_HEADERS = listOf(
     "【理性倡议】"
 )
 
-private val LEADING_MD_PREFIX_REGEX = Regex("^\\s*(?:#{1,4}\\s*|\\*\\*|__)?\\s*")
+private val LEADING_MD_PREFIX_REGEX = Regex("^\\s*(?:(?:#{1,4}|[-*•])\\s+|\\*\\*|__)+\\s*|^\\s+")
 private val STANDALONE_HEADER_LINE_REGEX = Regex("^【[^】]{2,8}】(?:\\*\\*|__)?\\s*$")
 
 /**
