@@ -22,13 +22,13 @@ services:
       - AI_SERVICE_TOKEN=${AI_SERVICE_TOKEN:-}
       - APP_HMAC_SECRET=${APP_HMAC_SECRET:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-4-hydrogen}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
-      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
+      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-flash}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1}
-      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-5-mini}
       - AI_DEFAULT_PROVIDER=${AI_DEFAULT_PROVIDER:-auto}
       - GCS_STATE_BUCKET=${GCS_STATE_BUCKET:-}
       - GCS_STATE_OBJECT=${GCS_STATE_OBJECT:-bazi-lottery/lottery.db}

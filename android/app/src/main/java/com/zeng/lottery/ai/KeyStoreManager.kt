@@ -262,6 +262,55 @@ object KeyStoreManager {
         }
     }
 
+    private val DEPRECATED_DEEPSEEK_MODELS = mapOf(
+        "deepseek-chat" to "deepseek-flash",
+        "deepseek-reasoner" to "deepseek-v4-pro",
+        "deepseek-v3" to "deepseek-flash",
+        "deepseek-r1" to "deepseek-v4-pro"
+    )
+
+    private val DEPRECATED_GEMINI_MODELS = mapOf(
+        "gemini-2.5-flash" to "gemini-4-hydrogen",
+        "gemini-2.5-flash-lite" to "gemini-3.5-flash-lite",
+        "gemini-2.5-pro" to "gemini-4-neon",
+        "gemini-2.0-flash" to "gemini-4-hydrogen",
+        "gemini-1.5-flash" to "gemini-4-hydrogen",
+        "gemini-1.5-pro" to "gemini-4-neon",
+        "gemini-3.8" to "gemini-3.8-flash"
+    )
+
+    /**
+     * 无感迁移已于 2026-07-24 退服的 DeepSeek 旧模型名（deepseek-chat / deepseek-reasoner -> V4.1 现役 ID）。
+     */
+    fun migrateLegacyDeepseekModel(model: String?): String {
+        val raw = model?.trim().orEmpty()
+        if (raw.isEmpty()) return "deepseek-flash"
+        return DEPRECATED_DEEPSEEK_MODELS[raw.lowercase()] ?: raw
+    }
+
+    /**
+     * 无感迁移已于 2026-12-01 废弃的 Gemini 2.5 旧模型名至 Gemini 4 现役稳定 ID。
+     */
+    fun migrateLegacyGeminiModel(model: String?): String {
+        val raw = model?.trim().orEmpty()
+        if (raw.isEmpty()) return "gemini-4-hydrogen"
+        return DEPRECATED_GEMINI_MODELS[raw.lowercase()] ?: raw
+    }
+
+    /**
+     * 当 OpenAI 官方端点仍保留旧默认值 gpt-4o-mini 时平滑升级至 gpt-5-mini，第三方兼容中转的自定义模型原样保留。
+     */
+    fun migrateLegacyOpenAiModel(model: String?, baseUrl: String?): String {
+        val raw = model?.trim().orEmpty()
+        if (raw.isEmpty()) return "gpt-5-mini"
+        val isOfficialOpenAi = baseUrl.isNullOrBlank() || baseUrl.contains("api.openai.com", ignoreCase = true)
+        return if (isOfficialOpenAi && raw.equals("gpt-4o-mini", ignoreCase = true)) {
+            "gpt-5-mini"
+        } else {
+            raw
+        }
+    }
+
     fun loadAiConfig(context: Context?): AiConfig {
         return try {
             val prefs = getPrefs(context)
@@ -269,12 +318,24 @@ object KeyStoreManager {
                 val providerStr = prefs.getString("provider", AiProvider.BACKEND_RELAY.name) ?: AiProvider.BACKEND_RELAY.name
                 val encDeepSeek = prefs.getString("deepseek_key", "") ?: ""
                 val deepseekBaseUrl = prefs.getString("deepseek_base_url", "https://api.deepseek.com/v1") ?: "https://api.deepseek.com/v1"
-                val deepseekModel = prefs.getString("deepseek_model", "deepseek-chat") ?: "deepseek-chat"
+                val rawDeepseekModel = prefs.getString("deepseek_model", "deepseek-flash") ?: "deepseek-flash"
+                val deepseekModel = migrateLegacyDeepseekModel(rawDeepseekModel)
                 val encGemini = prefs.getString("gemini_key", "") ?: ""
-                val geminiModel = prefs.getString("gemini_model", "gemini-2.5-flash") ?: "gemini-2.5-flash"
+                val rawGeminiModel = prefs.getString("gemini_model", "gemini-4-hydrogen") ?: "gemini-4-hydrogen"
+                val geminiModel = migrateLegacyGeminiModel(rawGeminiModel)
                 val encOpenAi = prefs.getString("openai_key", "") ?: ""
                 val openaiBaseUrl = prefs.getString("openai_base_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1"
-                val openaiModel = prefs.getString("openai_model", "gpt-4o-mini") ?: "gpt-4o-mini"
+                val rawOpenAiModel = prefs.getString("openai_model", "gpt-5-mini") ?: "gpt-5-mini"
+                val openaiModel = migrateLegacyOpenAiModel(rawOpenAiModel, openaiBaseUrl)
+
+                // 老用户覆盖升级后自动持久化迁移后的现役模型 ID
+                if (deepseekModel != rawDeepseekModel || geminiModel != rawGeminiModel || openaiModel != rawOpenAiModel) {
+                    prefs.edit()
+                        .putString("deepseek_model", deepseekModel)
+                        .putString("gemini_model", geminiModel)
+                        .putString("openai_model", openaiModel)
+                        .apply()
+                }
 
                 AiConfig(
                     provider = AiProvider.fromName(providerStr),
@@ -291,12 +352,12 @@ object KeyStoreManager {
                 val providerStr = jvmTestPrefs["provider"] ?: AiProvider.BACKEND_RELAY.name
                 val encDeepSeek = jvmTestPrefs["deepseek_key"] ?: ""
                 val deepseekBaseUrl = jvmTestPrefs["deepseek_base_url"] ?: "https://api.deepseek.com/v1"
-                val deepseekModel = jvmTestPrefs["deepseek_model"] ?: "deepseek-chat"
+                val deepseekModel = migrateLegacyDeepseekModel(jvmTestPrefs["deepseek_model"])
                 val encGemini = jvmTestPrefs["gemini_key"] ?: ""
-                val geminiModel = jvmTestPrefs["gemini_model"] ?: "gemini-2.5-flash"
+                val geminiModel = migrateLegacyGeminiModel(jvmTestPrefs["gemini_model"])
                 val encOpenAi = jvmTestPrefs["openai_key"] ?: ""
                 val openaiBaseUrl = jvmTestPrefs["openai_base_url"] ?: "https://api.openai.com/v1"
-                val openaiModel = jvmTestPrefs["openai_model"] ?: "gpt-4o-mini"
+                val openaiModel = migrateLegacyOpenAiModel(jvmTestPrefs["openai_model"], openaiBaseUrl)
 
                 AiConfig(
                     provider = AiProvider.fromName(providerStr),

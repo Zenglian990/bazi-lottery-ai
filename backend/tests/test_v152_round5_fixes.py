@@ -256,4 +256,4 @@ def test_max_body_size_middleware_replays_body_and_forwards_disconnect():
 def test_health_reports_v152():
     resp = client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json()["version"] == "1.5.2"
+    assert resp.json()["version"] == "1.5.3"

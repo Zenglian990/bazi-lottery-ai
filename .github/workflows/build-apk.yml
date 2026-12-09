@@ -115,13 +115,11 @@ jobs:
           body: |
             ## 曾练彩票助手 ${{ steps.version.outputs.tag }} 面向大众正式版
 
-            ### 本次升级与严审修复要点：
-            - **AI 解盘排版与暗色护眼修复**：重写五段式章节精准切分，严防正文行内 `【...】` 专名被拆碎成标题；升级暗黑/浅色双主题高对比度靛青标题色（WCAG AAA > 8:1）。
-            - **自配大模型 API Key 全链路加固**：Gemini 2.5 直连采用原生 `systemInstruction` 并扩容 `maxOutputTokens=8192` 根治思考链截断；自动清洗剪贴板 `Bearer `/零宽字符、全链路正则密钥脱敏、内置零消耗「测试 Key 连通性」与「恢复免费通道」快捷按钮，并补齐直连违禁承诺词清洗与 `【理性倡议】` 自动兜底。
-            - **位置型彩种定胆算法修复**：修复联网模式下福彩 3D 与七星彩定胆焊死在百位/前几位问题，并在极窄组合空间实现全位次轮换补齐。
-            - **收藏夹待开奖识别与 3D 文案对齐**：自动识别最新一期开奖后新收藏的注单为「⏳ 待开奖」，不再误拿旧期奖号宣判中奖/未中奖，并支持随时点选往期期号芯片试对；福彩 3D 未中奖改为「按位命中 X 位」。
-            - **走势页蓝球/后区闭环升级**：冷热排行、频次分布柱状图、全号盘遗漏热力矩阵三联支持主区与蓝球/后区切换，并打通蓝球/后区一键定胆/杀号。
-            - **生辰精度与单实例防 OOM 加固**：端侧透传精确 `exact_hour/exact_minute` 对齐真太阳时跨时辰、优化姓名编辑态与删空自动刷新、补齐端侧离线五格数理卡片与立春 `[八字XX年]` 附注；后端新增纯 ASGI 流式 64KB 请求体硬拦截，零扩容护航 512Mi 单实例稳定运行。
+            ### 本次升级（2026-12 最新旗舰大模型代际升级）：
+            - **全面升级现役旗舰大模型**：告别已退服/废弃旧模型，默认与快捷选型全面升级至 **Google Gemini 4 (`gemini-4-hydrogen` / `gemini-4-neon` / `gemini-4-carbon` / `gemini-3.8-flash`)**、**DeepSeek V4.1 (`deepseek-flash` / `deepseek-v4-pro`)** 与 **OpenAI GPT-5 (`gpt-5-mini` / `gpt-5` / `gpt-4.1-mini`)**。
+            - **最新协议深度适配**：GPT-5 / o 系列自动切换 `max_completion_tokens=8192` 并规避冲突 `temperature` 参数；DeepSeek V4.1 原生思考模式与 Gemini 4 思考块统一预留 `8192` tokens，彻底消除思考链截断。
+            - **老用户配置无感自动迁移**：覆盖安装后自动将本地保存的已退服旧 ID（`deepseek-chat`/`deepseek-reasoner`/`gemini-2.5-flash`/`gemini-2.5-pro`/`gpt-4o-mini`）平滑升级至现役稳定型号，保留已有 API Key 与第三方自定义端点，零 404 报错。
+            - **包含 `v1.5.2` 全套严审加固**：AI 解盘五段精准切分、暗夜/浅色高对比度靛青护眼、福彩 3D/七星彩全位次定胆洗牌、收藏夹待开奖识别、蓝球/后区走势遗漏热力定胆、分钟级真太阳时对齐、离线五格数理与单实例 64KB 流式防 OOM 保护。
           files: android/app/build/outputs/apk/release/ZengLian-Lottery-v${{ steps.version.outputs.name }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

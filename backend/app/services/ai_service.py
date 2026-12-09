@@ -603,12 +603,88 @@ def _ensure_disclaimer_compliance(text: str) -> str:
     return text
 
 
+_DEPRECATED_GEMINI_MODEL_MAP: Dict[str, str] = {
+    "gemini-2.5-flash": "gemini-4-hydrogen",
+    "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
+    "gemini-2.5-pro": "gemini-4-neon",
+    "gemini-2.0-flash": "gemini-4-hydrogen",
+    "gemini-1.5-flash": "gemini-4-hydrogen",
+    "gemini-1.5-pro": "gemini-4-neon",
+    "gemini-3.8": "gemini-3.8-flash",
+}
+
+_DEPRECATED_DEEPSEEK_MODEL_MAP: Dict[str, str] = {
+    "deepseek-chat": "deepseek-flash",
+    "deepseek-reasoner": "deepseek-v4-pro",
+    "deepseek-v3": "deepseek-flash",
+    "deepseek-r1": "deepseek-v4-pro",
+}
+
+
 def _normalize_gemini_model(model: Optional[str]) -> str:
-    """Normalize Gemini model name, automatically mapping legacy/invalid 3.8 to valid gemini-2.5-flash."""
-    m = (model or "").strip()
-    if not m or "3.8" in m:
-        return settings.GEMINI_MODEL or "gemini-2.5-flash"
-    return m
+    """规范化 Gemini 模型 ID：将已于 2026-12-01 废弃的 2.5/旧版自动平滑迁移至 Gemini 4 现役型号。"""
+    raw = (model or "").strip()
+    if not raw:
+        default_m = (settings.GEMINI_MODEL or "gemini-4-hydrogen").strip()
+        return _DEPRECATED_GEMINI_MODEL_MAP.get(default_m.lower(), default_m)
+    mapped = _DEPRECATED_GEMINI_MODEL_MAP.get(raw.lower())
+    return mapped if mapped else raw
+
+
+def _normalize_deepseek_model(model: Optional[str]) -> str:
+    """规范化 DeepSeek 模型 ID：将已于 2026-07-24 退服的 deepseek-chat / deepseek-reasoner 迁移至 V4.1 现役 ID。"""
+    raw = (model or "").strip()
+    if not raw:
+        default_m = (settings.DEEPSEEK_MODEL or "deepseek-flash").strip()
+        return _DEPRECATED_DEEPSEEK_MODEL_MAP.get(default_m.lower(), default_m)
+    mapped = _DEPRECATED_DEEPSEEK_MODEL_MAP.get(raw.lower())
+    return mapped if mapped else raw
+
+
+def _is_openai_reasoning_schema_model(model: str) -> bool:
+    """识别需使用 max_completion_tokens 且省略 temperature 的 OpenAI GPT-5 / o 系列模型。"""
+    low = model.strip().lower().split("/")[-1]
+    return (
+        low.startswith("gpt-5")
+        or low.startswith("o1")
+        or low.startswith("o3")
+        or low.startswith("o4")
+    )
+
+
+def _build_openai_compat_payload(
+    model: str,
+    system_text: str,
+    user_text: str,
+    stream: bool = False,
+) -> Dict[str, Any]:
+    """构建兼容 GPT-5 / o 系列（max_completion_tokens）、DeepSeek V4.1 思考模式与常规模型的请求体。"""
+    payload: Dict[str, Any] = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_text},
+            {"role": "user", "content": user_text},
+        ],
+    }
+    if stream:
+        payload["stream"] = True
+
+    low = model.strip().lower()
+    if _is_openai_reasoning_schema_model(model):
+        payload["max_completion_tokens"] = 8192
+    elif (
+        "deepseek-flash" in low
+        or "deepseek-v4" in low
+        or "reasoner" in low
+        or "thinking" in low
+    ):
+        payload["max_tokens"] = 8192
+        if "reasoner" not in low:
+            payload["temperature"] = 0.7
+    else:
+        payload["temperature"] = 0.7
+        payload["max_tokens"] = 4096
+    return payload
 
 
 async def _call_gemini_api(
@@ -634,7 +710,7 @@ async def _call_gemini_api(
         ],
         "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 4096,
+            "maxOutputTokens": 8192,
         },
     }
 
@@ -645,7 +721,7 @@ async def _call_gemini_api(
         candidates = data.get("candidates", [])
         if candidates:
             parts = candidates[0].get("content", {}).get("parts", [])
-            # 过滤 Gemini 2.5 思考块 (thought=True)，仅拼接正式正文内容
+            # 过滤 Gemini 4 / 3.x 思考块 (thought=True)，仅拼接正式正文内容
             text_parts = [
                 p.get("text", "")
                 for p in parts
@@ -671,16 +747,7 @@ async def _call_openai_api(
 
     system_text = build_system_prompt()
     user_text = build_user_prompt(request)
-
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_text},
-            {"role": "user", "content": user_text},
-        ],
-        "temperature": 0.7,
-        "max_tokens": 4096,
-    }
+    payload = _build_openai_compat_payload(model, system_text, user_text, stream=False)
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
@@ -714,7 +781,7 @@ async def generate_divination_text(request: BaziDivinationRequest) -> Dict[str, 
 
     if provider in ("deepseek", "auto") and deepseek_key:
         try:
-            target_model = model or settings.DEEPSEEK_MODEL or "deepseek-chat"
+            target_model = _normalize_deepseek_model(model)
             text = await _call_openai_api(request, deepseek_key, deepseek_base, target_model)
             compliant_text = _ensure_disclaimer_compliance(text)
             return {"text": compliant_text, "provider": "deepseek", "model": target_model}
@@ -732,7 +799,7 @@ async def generate_divination_text(request: BaziDivinationRequest) -> Dict[str, 
 
     if provider in ("openai", "auto") and openai_key:
         try:
-            target_model = model or settings.OPENAI_MODEL or "gpt-4o-mini"
+            target_model = model or settings.OPENAI_MODEL or "gpt-5-mini"
             text = await _call_openai_api(request, openai_key, openai_base, target_model)
             compliant_text = _ensure_disclaimer_compliance(text)
             return {"text": compliant_text, "provider": "openai", "model": target_model}
@@ -766,17 +833,13 @@ async def stream_divination_events(request: BaziDivinationRequest) -> AsyncGener
     if provider in ("deepseek", "auto") and deepseek_key:
         clean_base = deepseek_base.rstrip("/")
         endpoint = f"{clean_base}/v1/chat/completions" if not clean_base.endswith("/v1") else f"{clean_base}/chat/completions"
-        target_model = request.model or settings.DEEPSEEK_MODEL or "deepseek-chat"
-        payload = {
-            "model": target_model,
-            "messages": [
-                {"role": "system", "content": build_system_prompt()},
-                {"role": "user", "content": build_user_prompt(request)},
-            ],
-            "stream": True,
-            "temperature": 0.7,
-            "max_tokens": 4096,
-        }
+        target_model = _normalize_deepseek_model(request.model)
+        payload = _build_openai_compat_payload(
+            target_model,
+            build_system_prompt(),
+            build_user_prompt(request),
+            stream=True,
+        )
         headers = {
             "Authorization": f"Bearer {deepseek_key}",
             "Content-Type": "application/json",
@@ -837,7 +900,7 @@ async def stream_divination_events(request: BaziDivinationRequest) -> AsyncGener
                     "parts": [{"text": user_text}],
                 }
             ],
-            "generationConfig": {"temperature": 0.7, "maxOutputTokens": 4096},
+            "generationConfig": {"temperature": 0.7, "maxOutputTokens": 8192},
         }
         try:
             async with _acquire_http_client() as client:
@@ -882,17 +945,13 @@ async def stream_divination_events(request: BaziDivinationRequest) -> AsyncGener
     if provider in ("openai", "auto") and openai_key:
         clean_base = openai_base.rstrip("/")
         endpoint = f"{clean_base}/v1/chat/completions" if not clean_base.endswith("/v1") else f"{clean_base}/chat/completions"
-        target_model = request.model or settings.OPENAI_MODEL or "gpt-4o-mini"
-        payload = {
-            "model": target_model,
-            "messages": [
-                {"role": "system", "content": build_system_prompt()},
-                {"role": "user", "content": build_user_prompt(request)},
-            ],
-            "stream": True,
-            "temperature": 0.7,
-            "max_tokens": 4096,
-        }
+        target_model = request.model or settings.OPENAI_MODEL or "gpt-5-mini"
+        payload = _build_openai_compat_payload(
+            target_model,
+            build_system_prompt(),
+            build_user_prompt(request),
+            stream=True,
+        )
         headers = {
             "Authorization": f"Bearer {openai_key}",
             "Content-Type": "application/json",

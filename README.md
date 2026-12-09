@@ -23,7 +23,7 @@
    - 内置四大官方彩种精准规则对奖引擎（`PrizeChecker`），自动比对最新开奖高亮命中球并统计奖级与参考奖金。
 4. **双模 AI 易道解盘（含完整 64 卦 RAG 典籍）**
    - 后端安全中继采用 `X-App-Timestamp` + `X-App-Nonce` + `X-App-Signature` 防重放 HMAC-SHA256 鉴权，结合 91 条《周易》64 卦 /《穷通宝鉴》/ 奇门九星典籍语料流式输出五段结构卦辞。
-   - 支持直连 DeepSeek (`deepseek-chat` / `deepseek-reasoner` 折叠思考链)、Gemini 2.5 (`maxOutputTokens=4096`) 与 HTTPS OpenAI 兼容端点，端侧 API Key 由 `AndroidKeyStore` AES-256-GCM 硬件级加密保管。
+   - 支持直连 DeepSeek V4.1 (`deepseek-flash` / `deepseek-v4-pro` 原生思考链)、Google Gemini 4 (`gemini-4-hydrogen` / `gemini-4-neon` / `gemini-4-carbon`, `maxOutputTokens=8192`) 与 OpenAI GPT-5 (`gpt-5-mini` / `gpt-5` 适配 `max_completion_tokens`)，端侧 API Key 由 `AndroidKeyStore` AES-256-GCM 硬件级加密保管。
 5. **Cloud Run 零成本高可用持久化**
    - 单实例锁定（`maxScale: 1`）+ GCS SQLite 一致性快照备份/恢复（`backend/app/db/gcs_sync.py`）+ Cloud Scheduler 每日定时同步官方开奖。
 

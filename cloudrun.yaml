@@ -55,7 +55,7 @@ spec:
             - name: TZ
               value: "Asia/Shanghai"
             - name: GEMINI_MODEL
-              value: "gemini-2.5-flash"
+              value: "gemini-4-hydrogen"
             - name: AUTO_SYNC_ON_STARTUP
               value: "false"
             - name: GCS_STATE_BUCKET

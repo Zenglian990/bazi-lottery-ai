@@ -63,7 +63,7 @@ class GeminiClient(private val okHttpClient: OkHttpClient) {
             close(IOException("Gemini API Key 格式无效或为空，请检查是否包含非法字符"))
             return@callbackFlow
         }
-        val targetModel = model.trim().ifBlank { "gemini-2.5-flash" }
+        val targetModel = KeyStoreManager.migrateLegacyGeminiModel(model)
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$targetModel:streamGenerateContent?alt=sse"
 
         val jsonPayload = JsonObject().apply {
@@ -147,7 +147,7 @@ class GeminiClient(private val okHttpClient: OkHttpClient) {
     fun testConnection(apiKey: String, model: String): Pair<Boolean, String> {
         val cleanKey = AiSecurityUtils.sanitizeApiKey(apiKey)
         if (cleanKey.isBlank()) return Pair(false, "API Key 为空或包含非法字符")
-        val targetModel = model.trim().ifBlank { "gemini-2.5-flash" }
+        val targetModel = KeyStoreManager.migrateLegacyGeminiModel(model)
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$targetModel"
         return try {
             val request = Request.Builder()

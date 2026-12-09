@@ -161,14 +161,16 @@ class AiClientTest {
         val decrypted = KeyStoreManager.decrypt(encrypted)
         assertEquals(secretKey, decrypted)
 
-        // Test Default Model Names in AiConfig
+        // Test Default Model Names in AiConfig (2026-12 active frontier models)
         val defaultConfig = AiConfig()
-        assertEquals("deepseek-chat", defaultConfig.deepseekModel)
-        assertEquals("gemini-2.5-flash", defaultConfig.geminiModel)
-        assertEquals(AiProvider.DIRECT_DEEPSEEK.defaultModel, "deepseek-chat")
-        assertEquals(AiProvider.DIRECT_GEMINI.defaultModel, "gemini-2.5-flash")
+        assertEquals("deepseek-flash", defaultConfig.deepseekModel)
+        assertEquals("gemini-4-hydrogen", defaultConfig.geminiModel)
+        assertEquals("gpt-5-mini", defaultConfig.openaiModel)
+        assertEquals(AiProvider.DIRECT_DEEPSEEK.defaultModel, "deepseek-flash")
+        assertEquals(AiProvider.DIRECT_GEMINI.defaultModel, "gemini-4-hydrogen")
+        assertEquals(AiProvider.DIRECT_OPENAI.defaultModel, "gpt-5-mini")
 
-        // Test Config Save & Load with JVM Fallback
+        // Test Config Save & Load with JVM Fallback + Legacy Model Auto-Migration
         val testConfig = AiConfig(
             provider = AiProvider.DIRECT_DEEPSEEK,
             deepseekApiKey = "sk-deepseek-test-9999",
@@ -186,12 +188,27 @@ class AiClientTest {
         assertEquals(AiProvider.DIRECT_DEEPSEEK, loaded.provider)
         assertEquals("sk-deepseek-test-9999", loaded.deepseekApiKey)
         assertEquals("https://api.deepseek.com/v1", loaded.deepseekBaseUrl)
-        assertEquals("deepseek-chat", loaded.deepseekModel)
+        // 已退服旧模型名在加载时自动无感迁移至现役稳定型号，防止老用户升级后 404
+        assertEquals("deepseek-flash", loaded.deepseekModel)
         assertEquals("AIzaSyTestKey9999", loaded.geminiApiKey)
-        assertEquals("gemini-2.5-flash", loaded.geminiModel)
+        assertEquals("gemini-4-hydrogen", loaded.geminiModel)
         assertEquals("sk-test-openai-key-8888", loaded.openaiApiKey)
         assertEquals("https://api.openai.com/v1", loaded.openaiBaseUrl)
-        assertEquals("gpt-4o-mini", loaded.openaiModel)
+        assertEquals("gpt-5-mini", loaded.openaiModel)
+
+        // 验证第三方兼容接口自定义模型不被误改，且 GPT-5 / DeepSeek V4.1 协议正确构建
+        assertEquals("Qwen/Qwen3-32B", KeyStoreManager.migrateLegacyOpenAiModel("Qwen/Qwen3-32B", "https://api.siliconflow.cn/v1"))
+        assertEquals("deepseek-v4-pro", KeyStoreManager.migrateLegacyDeepseekModel("deepseek-reasoner"))
+        assertEquals("gemini-4-neon", KeyStoreManager.migrateLegacyGeminiModel("gemini-2.5-pro"))
+        assertEquals("gemini-3.8-flash", KeyStoreManager.migrateLegacyGeminiModel("gemini-3.8-flash"))
+
+        val gpt5Payload = OpenAiClient.buildChatCompletionsPayload("gpt-5-mini", "sys", "usr")
+        assertEquals(8192, gpt5Payload.get("max_completion_tokens").asInt)
+        assertFalse(gpt5Payload.has("max_tokens"))
+        assertFalse(gpt5Payload.has("temperature"))
+
+        val deepseekV4Payload = OpenAiClient.buildChatCompletionsPayload("deepseek-flash", "sys", "usr")
+        assertEquals(8192, deepseekV4Payload.get("max_tokens").asInt)
 
         // Test individual API Key Save & Get
         KeyStoreManager.saveApiKey(null, "custom_provider", "sk-custom-secret-12345")

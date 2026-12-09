@@ -59,6 +59,7 @@ import com.zeng.lottery.ai.AiConfig
 import com.zeng.lottery.ai.AiDivinationManager
 import com.zeng.lottery.ai.AiProvider
 import com.zeng.lottery.ai.AiSecurityUtils
+import com.zeng.lottery.ai.KeyStoreManager
 import com.zeng.lottery.ai.OpenAiClient
 import com.zeng.lottery.ui.theme.ElementWood
 import com.zeng.lottery.ui.theme.FortuneGold
@@ -85,14 +86,14 @@ fun AiSettingsDialog(
 
     var deepseekKey by rememberSaveable { mutableStateOf(currentConfig.deepseekApiKey) }
     var deepseekBaseUrl by rememberSaveable { mutableStateOf(currentConfig.deepseekBaseUrl.ifBlank { "https://api.deepseek.com/v1" }) }
-    var deepseekModel by rememberSaveable { mutableStateOf(currentConfig.deepseekModel.ifBlank { "deepseek-chat" }) }
+    var deepseekModel by rememberSaveable { mutableStateOf(KeyStoreManager.migrateLegacyDeepseekModel(currentConfig.deepseekModel)) }
 
     var geminiKey by rememberSaveable { mutableStateOf(currentConfig.geminiApiKey) }
-    var geminiModel by rememberSaveable { mutableStateOf(currentConfig.geminiModel.ifBlank { "gemini-2.5-flash" }) }
+    var geminiModel by rememberSaveable { mutableStateOf(KeyStoreManager.migrateLegacyGeminiModel(currentConfig.geminiModel)) }
 
     var openaiKey by rememberSaveable { mutableStateOf(currentConfig.openaiApiKey) }
     var openaiBaseUrl by rememberSaveable { mutableStateOf(currentConfig.openaiBaseUrl.ifBlank { "https://api.openai.com/v1" }) }
-    var openaiModel by rememberSaveable { mutableStateOf(currentConfig.openaiModel.ifBlank { "gpt-4o-mini" }) }
+    var openaiModel by rememberSaveable { mutableStateOf(KeyStoreManager.migrateLegacyOpenAiModel(currentConfig.openaiModel, currentConfig.openaiBaseUrl)) }
 
     var showDeepseekKey by rememberSaveable { mutableStateOf(false) }
     var showGeminiKey by rememberSaveable { mutableStateOf(false) }
@@ -175,9 +176,9 @@ fun AiSettingsDialog(
                             )
                             val desc = when (provider) {
                                 AiProvider.BACKEND_RELAY -> "免配置 Key，内置易道典籍实时推演引擎；如需深度大模型，可在下方填入个人 Key"
-                                AiProvider.DIRECT_DEEPSEEK -> "国内直连，支持 DeepSeek-V3 (deepseek-chat) 与 R1 深度推理 (deepseek-reasoner)"
-                                AiProvider.DIRECT_GEMINI -> "Google 直连，支持 Gemini 2.5 Flash / 2.5 Pro 极速流式解盘"
-                                AiProvider.DIRECT_OPENAI -> "支持 OpenAI、硅基流动、Groq 等 HTTPS OpenAI 兼容接口"
+                                AiProvider.DIRECT_DEEPSEEK -> "国内直连，支持 DeepSeek V4.1 Flash (deepseek-flash) 与 V4 Pro 旗舰深度推理"
+                                AiProvider.DIRECT_GEMINI -> "Google 直连，支持 Gemini 4 (Hydrogen / Neon / Carbon) 与 3.8 Flash 流式解盘"
+                                AiProvider.DIRECT_OPENAI -> "支持 OpenAI GPT-5 / 4.1、硅基流动、Groq 等 HTTPS OpenAI 兼容接口"
                             }
                             Text(
                                 text = desc,
@@ -252,8 +253,8 @@ fun AiSettingsDialog(
 
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
-                                Pair("DeepSeek-V3 (deepseek-chat)", "deepseek-chat"),
-                                Pair("DeepSeek-R1 推理 (deepseek-reasoner)", "deepseek-reasoner")
+                                Pair("DeepSeek V4.1 Flash (推荐)", "deepseek-flash"),
+                                Pair("DeepSeek V4 Pro (深度旗舰)", "deepseek-v4-pro")
                             ).forEach { (label, code) ->
                                 SuggestionChip(
                                     onClick = { deepseekModel = code },
@@ -274,7 +275,7 @@ fun AiSettingsDialog(
                             value = deepseekModel,
                             onValueChange = { deepseekModel = it },
                             label = { Text("Model Name") },
-                            placeholder = { Text("deepseek-chat") },
+                            placeholder = { Text("deepseek-flash") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false, imeAction = ImeAction.Next)
@@ -321,8 +322,10 @@ fun AiSettingsDialog(
 
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
-                                Pair("Gemini 2.5 Flash (推荐)", "gemini-2.5-flash"),
-                                Pair("Gemini 2.5 Pro (深度)", "gemini-2.5-pro")
+                                Pair("Gemini 4 Hydrogen (推荐)", "gemini-4-hydrogen"),
+                                Pair("Gemini 4 Neon (前沿均衡)", "gemini-4-neon"),
+                                Pair("Gemini 4 Carbon (最强推理)", "gemini-4-carbon"),
+                                Pair("Gemini 3.8 Flash (高性价比)", "gemini-3.8-flash")
                             ).forEach { (label, code) ->
                                 SuggestionChip(
                                     onClick = { geminiModel = code },
@@ -343,7 +346,7 @@ fun AiSettingsDialog(
                             value = geminiModel,
                             onValueChange = { geminiModel = it },
                             label = { Text("Gemini Model") },
-                            placeholder = { Text("gemini-2.5-flash") },
+                            placeholder = { Text("gemini-4-hydrogen") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false, imeAction = ImeAction.Done)
@@ -400,11 +403,33 @@ fun AiSettingsDialog(
                             }
                         }
 
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                Pair("GPT-5 Mini (推荐)", "gpt-5-mini"),
+                                Pair("GPT-5 (旗舰)", "gpt-5"),
+                                Pair("GPT-4.1 Mini (极速)", "gpt-4.1-mini"),
+                                Pair("DeepSeek V4.1 Flash", "deepseek-flash")
+                            ).forEach { (label, code) ->
+                                SuggestionChip(
+                                    onClick = { openaiModel = code },
+                                    label = { Text(label, fontSize = 11.sp) },
+                                    colors = if (openaiModel == code) {
+                                        SuggestionChipDefaults.suggestionChipColors(
+                                            containerColor = accentGold.copy(alpha = 0.18f),
+                                            labelColor = accentGold
+                                        )
+                                    } else {
+                                        SuggestionChipDefaults.suggestionChipColors()
+                                    }
+                                )
+                            }
+                        }
+
                         OutlinedTextField(
                             value = openaiModel,
                             onValueChange = { openaiModel = it },
                             label = { Text("Model Name") },
-                            placeholder = { Text("gpt-4o-mini / deepseek-chat") },
+                            placeholder = { Text("gpt-5-mini / deepseek-flash") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false, imeAction = ImeAction.Done)
@@ -485,14 +510,14 @@ fun AiSettingsDialog(
                 onClick = {
                     val cleanDeepseekKey = AiSecurityUtils.sanitizeApiKey(deepseekKey)
                     val cleanDeepseekUrl = deepseekBaseUrl.trim().replace("\r", "").replace("\n", "").ifBlank { "https://api.deepseek.com/v1" }
-                    val cleanDeepseekModel = deepseekModel.trim().ifBlank { "deepseek-chat" }
+                    val cleanDeepseekModel = KeyStoreManager.migrateLegacyDeepseekModel(deepseekModel)
 
                     val cleanGeminiKey = AiSecurityUtils.sanitizeApiKey(geminiKey)
-                    val cleanGeminiModel = geminiModel.trim().ifBlank { "gemini-2.5-flash" }
+                    val cleanGeminiModel = KeyStoreManager.migrateLegacyGeminiModel(geminiModel)
 
                     val cleanOpenaiKey = AiSecurityUtils.sanitizeApiKey(openaiKey)
                     val cleanOpenaiUrl = openaiBaseUrl.trim().replace("\r", "").replace("\n", "").ifBlank { "https://api.openai.com/v1" }
-                    val cleanOpenaiModel = openaiModel.trim().ifBlank { "gpt-4o-mini" }
+                    val cleanOpenaiModel = KeyStoreManager.migrateLegacyOpenAiModel(openaiModel, cleanOpenaiUrl)
 
                     // 保存前严格校验直连参数与 HTTPS 安全
                     when (selectedProvider) {

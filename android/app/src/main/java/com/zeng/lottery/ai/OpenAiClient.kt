@@ -51,6 +51,65 @@ class OpenAiClient(private val okHttpClient: OkHttpClient) {
             }
             return Pair(true, trimmed)
         }
+
+        /**
+         * 识别需使用 max_completion_tokens 且不可传冲突 temperature 的 OpenAI GPT-5 / o 系列模型。
+         */
+        fun isOpenAiReasoningSchemaModel(model: String): Boolean {
+            val low = model.trim().lowercase().substringAfterLast('/')
+            return low.startsWith("gpt-5") ||
+                low.startsWith("o1") ||
+                low.startsWith("o3") ||
+                low.startsWith("o4")
+        }
+
+        /**
+         * 构建兼容 OpenAI GPT-5 (max_completion_tokens)、DeepSeek V4.1 思考模式与常规模型的流式请求体。
+         */
+        fun buildChatCompletionsPayload(
+            model: String,
+            systemPrompt: String,
+            userPrompt: String
+        ): JsonObject {
+            val targetModel = model.trim().ifBlank { "gpt-5-mini" }
+            val low = targetModel.lowercase()
+            val isOpenAiReasoning = isOpenAiReasoningSchemaModel(targetModel)
+            val isThinkingModel = low.contains("deepseek-flash") ||
+                low.contains("deepseek-v4") ||
+                low.contains("reasoner") ||
+                low.contains("thinking")
+
+            return JsonObject().apply {
+                addProperty("model", targetModel)
+                addProperty("stream", true)
+                when {
+                    isOpenAiReasoning -> {
+                        addProperty("max_completion_tokens", 8192)
+                    }
+                    isThinkingModel -> {
+                        if (!low.contains("reasoner")) {
+                            addProperty("temperature", 0.7)
+                        }
+                        addProperty("max_tokens", 8192)
+                    }
+                    else -> {
+                        addProperty("temperature", 0.7)
+                        addProperty("max_tokens", 4096)
+                    }
+                }
+
+                val messagesArray = JsonArray()
+                messagesArray.add(JsonObject().apply {
+                    addProperty("role", "system")
+                    addProperty("content", systemPrompt)
+                })
+                messagesArray.add(JsonObject().apply {
+                    addProperty("role", "user")
+                    addProperty("content", userPrompt)
+                })
+                add("messages", messagesArray)
+            }
+        }
     }
 
     /**
@@ -114,32 +173,12 @@ class OpenAiClient(private val okHttpClient: OkHttpClient) {
         } else {
             "$cleanBaseOrErr/v1/chat/completions"
         }
-        val targetModel = model.trim().ifBlank { "gpt-4o-mini" }
-
-        val isReasoningModel = targetModel.contains("reasoner", ignoreCase = true) ||
-            targetModel.startsWith("o1", ignoreCase = true) ||
-            targetModel.startsWith("o3", ignoreCase = true) ||
-            targetModel.startsWith("o4", ignoreCase = true)
-
-        val jsonPayload = JsonObject().apply {
-            addProperty("model", targetModel)
-            addProperty("stream", true)
-            if (!isReasoningModel) {
-                addProperty("temperature", 0.7)
-            }
-            addProperty("max_tokens", if (isReasoningModel) 8192 else 4096)
-
-            val messagesArray = JsonArray()
-            messagesArray.add(JsonObject().apply {
-                addProperty("role", "system")
-                addProperty("content", systemPrompt)
-            })
-            messagesArray.add(JsonObject().apply {
-                addProperty("role", "user")
-                addProperty("content", userPrompt)
-            })
-            add("messages", messagesArray)
-        }
+        val targetModel = model.trim().ifBlank { "gpt-5-mini" }
+        val jsonPayload = buildChatCompletionsPayload(
+            model = targetModel,
+            systemPrompt = systemPrompt,
+            userPrompt = userPrompt
+        )
 
         val requestBody = jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val request = try {

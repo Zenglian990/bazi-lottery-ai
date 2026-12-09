@@ -30,16 +30,17 @@ def client():
 
 
 class TestBL06ModelAndSecurityFixes:
-    """Tests for [BL-06]: Default model corrected to gemini-2.5-flash and header authentication."""
+    """Tests for [BL-06]: Active Gemini 4 / DeepSeek V4.1 / GPT-5 defaults, migration & header auth."""
 
     def test_default_gemini_model_is_valid_2_5_flash(self):
-        """Settings and ai_service fallback must not reference nonexistent 3.8-flash."""
-        assert settings.GEMINI_MODEL == "gemini-2.5-flash"
-        assert "3.8" not in settings.GEMINI_MODEL
+        """Settings default models must use active 2026-12 official IDs instead of retired ones."""
+        assert settings.GEMINI_MODEL == "gemini-4-hydrogen"
+        assert settings.DEEPSEEK_MODEL == "deepseek-flash"
+        assert settings.OPENAI_MODEL == "gpt-5-mini"
 
     @pytest.mark.asyncio
     async def test_ai_divination_model_fallback(self, monkeypatch):
-        """When calling ai divination with auto or gemini, fallback uses gemini-2.5-flash and header auth."""
+        """When calling ai divination with gemini, default uses gemini-4-hydrogen and header auth."""
         from backend.app.models.ai import BaziDivinationRequest
         from backend.app.services.ai_service import generate_divination_text
         import httpx
@@ -64,7 +65,7 @@ class TestBL06ModelAndSecurityFixes:
                 pass
 
             async def post(self, url, headers=None, json=None):
-                recorded_requests.append({"url": url, "headers": headers or {}})
+                recorded_requests.append({"url": url, "headers": headers or {}, "json": json or {}})
                 return httpx.Response(
                     200,
                     json={"candidates": [{"content": {"parts": [{"text": "吉星高照，理性为本，概率娱乐，量力而行。"}]}}]},
@@ -75,20 +76,44 @@ class TestBL06ModelAndSecurityFixes:
 
         result = await generate_divination_text(req)
         assert result["provider"] == "gemini"
-        assert result["model"] == "gemini-2.5-flash"
+        assert result["model"] == "gemini-4-hydrogen"
         assert len(recorded_requests) == 1
         # Crucial security checks: key must NOT be in query string, and MUST be in x-goog-api-key header
         assert "?key=" not in recorded_requests[0]["url"]
         assert recorded_requests[0]["headers"].get("x-goog-api-key") == "AIzaSyMockKeyForTestingOnly"
+        assert recorded_requests[0]["json"]["generationConfig"]["maxOutputTokens"] == 8192
 
     def test_gemini_3_8_flash_model_sanitization(self):
-        """Requesting legacy or nonexistent gemini-3.8-flash must normalize to gemini-2.5-flash."""
-        from backend.app.services.ai_service import _normalize_gemini_model
-        assert _normalize_gemini_model("gemini-3.8-flash") == "gemini-2.5-flash"
-        assert _normalize_gemini_model("gemini-3.8") == "gemini-2.5-flash"
-        assert _normalize_gemini_model(None) == "gemini-2.5-flash"
-        assert _normalize_gemini_model("") == "gemini-2.5-flash"
-        assert _normalize_gemini_model("gemini-2.5-pro") == "gemini-2.5-pro"
+        """Retired Gemini 2.5 / DeepSeek V3-R1 IDs must seamlessly migrate to active 2026-12 models."""
+        from backend.app.services.ai_service import (
+            _build_openai_compat_payload,
+            _normalize_deepseek_model,
+            _normalize_gemini_model,
+        )
+        # Gemini 2.5 已废弃 -> 自动迁移至 Gemini 4；现役 3.8-flash 与 4 系列原样放行
+        assert _normalize_gemini_model("gemini-2.5-flash") == "gemini-4-hydrogen"
+        assert _normalize_gemini_model("gemini-2.5-pro") == "gemini-4-neon"
+        assert _normalize_gemini_model("gemini-3.8") == "gemini-3.8-flash"
+        assert _normalize_gemini_model("gemini-3.8-flash") == "gemini-3.8-flash"
+        assert _normalize_gemini_model("gemini-4-carbon") == "gemini-4-carbon"
+        assert _normalize_gemini_model(None) == "gemini-4-hydrogen"
+        assert _normalize_gemini_model("") == "gemini-4-hydrogen"
+
+        # DeepSeek 旧 ID 已于 2026-07-24 退服 -> 自动迁移至 V4.1 现役 ID
+        assert _normalize_deepseek_model("deepseek-chat") == "deepseek-flash"
+        assert _normalize_deepseek_model("deepseek-reasoner") == "deepseek-v4-pro"
+        assert _normalize_deepseek_model("deepseek-flash") == "deepseek-flash"
+        assert _normalize_deepseek_model(None) == "deepseek-flash"
+
+        # GPT-5 使用 max_completion_tokens 且不传冲突 temperature
+        gpt5_payload = _build_openai_compat_payload("gpt-5-mini", "sys", "usr", stream=True)
+        assert gpt5_payload["max_completion_tokens"] == 8192
+        assert "max_tokens" not in gpt5_payload
+        assert "temperature" not in gpt5_payload
+
+        # DeepSeek V4.1 Flash 预留 8192 tokens 适配原生思考模式
+        ds_payload = _build_openai_compat_payload("deepseek-flash", "sys", "usr", stream=True)
+        assert ds_payload["max_tokens"] == 8192
 
 
 class TestBL09TimezoneAndCalendarFixes:

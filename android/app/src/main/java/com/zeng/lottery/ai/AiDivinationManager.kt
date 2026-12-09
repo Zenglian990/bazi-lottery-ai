@@ -97,7 +97,7 @@ class AiDivinationManager(
                         ),
                         apiKey = config.deepseekApiKey,
                         baseUrl = config.deepseekBaseUrl.ifBlank { "https://api.deepseek.com/v1" },
-                        model = config.deepseekModel.ifBlank { "deepseek-chat" }
+                        model = KeyStoreManager.migrateLegacyDeepseekModel(config.deepseekModel)
                     )
                 }
             }
@@ -113,7 +113,7 @@ class AiDivinationManager(
                     geminiClient.streamDivination(
                         prompt = userPrompt,
                         apiKey = config.geminiApiKey,
-                        model = config.geminiModel.ifBlank { "gemini-2.5-flash" },
+                        model = KeyStoreManager.migrateLegacyGeminiModel(config.geminiModel),
                         systemPrompt = AiPromptBuilder.buildSystemPrompt()
                     )
                 }
@@ -131,7 +131,7 @@ class AiDivinationManager(
                         ),
                         apiKey = config.openaiApiKey,
                         baseUrl = config.openaiBaseUrl,
-                        model = config.openaiModel
+                        model = KeyStoreManager.migrateLegacyOpenAiModel(config.openaiModel, config.openaiBaseUrl)
                     )
                 }
             }
