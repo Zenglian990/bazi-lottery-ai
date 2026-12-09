@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>曾练彩票助手 · 易道乾坤与大数据分析</title>
+    <meta
+      name="description"
+      content="结合传统子平八字易理与官方四大彩种历史大数据的理性娱乐参考工具，支持 iPhone 添加到主屏幕独立运行。"
+    />
+    <!-- iOS Safari PWA 独立全屏应用元信息 -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="曾练彩票助手" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="theme-color" content="#0F1117" id="theme-color-meta" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <script>
+      // 首帧前同步恢复主题，防止 iPhone 暗黑模式下启动白屏闪烁
+      try {
+        var savedTheme = localStorage.getItem('zeng_theme_v1');
+        var theme = savedTheme === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('theme-color-meta');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#0F1117' : '#FAF6F0');
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

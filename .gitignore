@@ -39,3 +39,8 @@ local.properties
 # Release artifacts (managed via GitHub Releases)
 release/
 *.apk
+
+# Web / iOS PWA
+web/node_modules/
+web/dist/
+web/.vite/

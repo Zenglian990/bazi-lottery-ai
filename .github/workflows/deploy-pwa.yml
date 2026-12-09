@@ -1,0 +1,78 @@
+name: Deploy iOS & Web PWA to GitHub Pages
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'web/**'
+      - '.github/workflows/deploy-pwa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-pwa:
+    name: Test & Build iOS/Web PWA
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Vitest unit tests
+        run: npm test
+
+      - name: Build production PWA bundle
+        env:
+          VITE_BASE_PATH: /bazi-lottery-ai/
+        run: npm run build
+
+      - name: Security scan built dist (zero secrets/admin routes)
+        run: |
+          if grep -rnE "ADMIN_SYNC_TOKEN|ADMIN_TOKEN|APP_HMAC_SECRET|/api/lottery/sync|AIzaSy" dist; then
+            echo "ERROR: Forbidden secret or admin endpoint found in dist!"
+            exit 1
+          fi
+          echo "Security scan passed: 0 secrets in dist/."
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy-pages:
+    name: Deploy to GitHub Pages
+    needs: build-pwa
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

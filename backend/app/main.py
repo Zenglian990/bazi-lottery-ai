@@ -320,6 +320,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(MaxBodySizeMiddleware)
+app.add_middleware(GlobalRateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -327,8 +329,6 @@ app.add_middleware(
     allow_methods=settings.CORS_ALLOW_METHODS,
     allow_headers=settings.CORS_ALLOW_HEADERS,
 )
-app.add_middleware(MaxBodySizeMiddleware)
-app.add_middleware(GlobalRateLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
 

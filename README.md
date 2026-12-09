@@ -1,16 +1,25 @@
 # 曾练彩票助手 (Bazi Lottery AI)
 
-[![Version](https://img.shields.io/badge/version-v1.4.0-FFB300.svg)]()
+[![Version](https://img.shields.io/badge/version-v1.5.3-FFB300.svg)]()
 [![Backend](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)]()
 [![Android](https://img.shields.io/badge/Android-Kotlin%202.0%20%7C%20Compose%20M3-3DDC84.svg)]()
+[![iOS PWA](https://img.shields.io/badge/iOS%20%2F%20Web-PWA%20Safari%20Standalone-007AFF.svg)](https://zenglian990.github.io/bazi-lottery-ai/)
 [![Python](https://img.shields.io/badge/Python-3.12%20%2F%203.14-3776AB.svg)]()
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> 融合**生辰八字天干地支天文排盘**、**河图五行数理**、**历史开奖大数据统计与对数空间 A-Res 加权抽样**，并集成**云端安全中继 / DeepSeek (V3 & R1) / Google Gemini (2.5 Flash & Pro) / OpenAI 兼容端点**流式 AI 解盘的原生 Android + FastAPI 全栈彩票助手。
+> 融合**生辰八字天干地支天文排盘**、**河图五行数理**、**历史开奖大数据统计与对数空间 A-Res 加权抽样**，并集成**易道典籍实时推演 / DeepSeek V4.1 / Google Gemini 4 / OpenAI GPT-5** 流式 AI 解盘的 **Android 原生 + iOS/Web PWA + FastAPI** 全栈彩票助手。
+
+## 📱 客户端下载与直连使用
+
+- **iPhone / iPad / 鸿蒙 / 电脑端（iOS 级 PWA 直装，免 App Store 审核）**：
+  👉 [https://zenglian990.github.io/bazi-lottery-ai/](https://zenglian990.github.io/bazi-lottery-ai/)
+  iPhone 用户用自带 Safari 打开后，点击底部「分享」→「添加到主屏幕」，即可在桌面生成独立全屏 App 图标，支持离线排盘选号与自动热更新。
+- **Android 正式签名 APK**：
+  👉 前往 [GitHub Releases](https://github.com/Zenglian990/bazi-lottery-ai/releases) 下载最新版 `ZengLian-Lottery-v1.5.3.apk`。
 
 ---
 
-## 核心特性 (v1.4.0)
+## 核心特性 (v1.5.3)
 
 1. **天文级四柱八字与五行能量模型**
    - 双端同源 6tail 农历天文历法引擎（后端 `lunar-python` + 端侧 `cn.6tail:lunar`），支持 **1900 ~ 2100** 农历/公历双向实时互转、精准闰月校验、早/晚子时切分与**出生地经度真太阳时 + 天文均时差**校正。
@@ -39,8 +48,10 @@ bazi-lottery-ai/
 ├── .env.example                      # 环境变量配置示例
 ├── LICENSE                           # MIT 开源许可
 ├── .github/workflows/
-│   ├── ci.yml                        # 全栈 CI 门禁 (后端单测 + 5-Tier E2E + Android 单测)
-│   └── build-apk.yml                 # 签名 + R8 混淆 Release APK 自动构建与发布
+│   ├── ci.yml                        # 全栈 CI 门禁 (后端单测 + 5-Tier E2E + Android 单测 + PWA 测试构建)
+│   ├── build-apk.yml                 # 签名 + R8 混淆 Release APK 自动构建与发布
+│   └── deploy-pwa.yml                # iOS / Web PWA 自动测试构建并发布至 GitHub Pages
+├── web/                              # iOS / Web 原生质感 PWA (Vite + React 19 + TypeScript + lunar-javascript)
 ├── backend/                          # FastAPI 云端后端服务
 │   ├── requirements.txt
 │   ├── scripts/generate_classics_corpus.py
