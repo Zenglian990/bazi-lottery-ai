@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -174,16 +175,24 @@ fun BirthInputScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 缘主姓名 + 一键对齐当前农历
+                // 缘主姓名 + 一键对齐当前农历（采用独立本地编辑态，防止用户主动键入“缘主XX”时被默认占位判断瞬间吞空）
+                var nameInput by rememberSaveable { mutableStateOf(if (userName == "缘主") "" else userName) }
+                LaunchedEffect(userName) {
+                    val normalizedExternal = if (userName == "缘主") "" else userName
+                    if (userName != nameInput && normalizedExternal != nameInput) {
+                        nameInput = normalizedExternal
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
-                        value = if (userName == "缘主") "" else userName,
+                        value = nameInput,
                         onValueChange = { raw ->
                             val clean = raw.replace("<", "").replace(">", "").take(20)
+                            nameInput = clean
                             onUserNameChanged(clean)
                         },
                         label = { Text("缘主姓名 (用于五格数理)", style = MaterialTheme.typography.labelSmall) },

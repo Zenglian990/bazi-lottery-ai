@@ -38,16 +38,23 @@ import com.zeng.lottery.ui.theme.LocalAccentGold
 @Composable
 fun TrendStatsCard(
     stats: LotteryStats,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedZoneIndex: Int? = null,
+    onZoneIndexChanged: ((Int) -> Unit)? = null
 ) {
     val accentGold = LocalAccentGold.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var selectedZoneIndex by rememberSaveable { mutableIntStateOf(0) } // 0: 红球/主区, 1: 蓝球/后区
+    var internalZoneIndex by rememberSaveable { mutableIntStateOf(0) } // 0: 红球/主区, 1: 蓝球/后区
     val tabs = listOf("🔥 热门号码", "❄️ 极冷潜伏", "⏳ 极限欲出")
 
     val hasSecondary = !stats.stats["secondary"].isNullOrEmpty()
-    val activeZoneKey = if (selectedZoneIndex == 1 && hasSecondary) "secondary" else "primary"
+    val effectiveZoneIndex = selectedZoneIndex ?: internalZoneIndex
+    val activeZoneKey = if (effectiveZoneIndex == 1 && hasSecondary) "secondary" else "primary"
     val activeStats = stats.stats[activeZoneKey] ?: emptyMap()
+    val updateZoneIndex: (Int) -> Unit = { nextIdx ->
+        internalZoneIndex = nextIdx
+        onZoneIndexChanged?.invoke(nextIdx)
+    }
 
     val hotList = activeStats.entries
         .sortedByDescending { it.value.frequency }
@@ -98,7 +105,7 @@ fun TrendStatsCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FilterChip(
                             selected = activeZoneKey == "primary",
-                            onClick = { selectedZoneIndex = 0 },
+                            onClick = { updateZoneIndex(0) },
                             label = { Text("主区", fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = accentGold.copy(alpha = 0.25f),
@@ -107,7 +114,7 @@ fun TrendStatsCard(
                         )
                         FilterChip(
                             selected = activeZoneKey == "secondary",
-                            onClick = { selectedZoneIndex = 1 },
+                            onClick = { updateZoneIndex(1) },
                             label = { Text("蓝/后区", fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = accentGold.copy(alpha = 0.25f),

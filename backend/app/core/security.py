@@ -97,7 +97,7 @@ def _extract_bearer_token(req: Request) -> str:
 
 
 async def _read_bounded_body(req: Request, max_bytes: int) -> bytes:
-    """在鉴权读取 Body 前校验长度上限，防止未认证超大请求体造成内存 DoS。"""
+    """在鉴权读取 Body 前流式分块校验长度上限，防止无 Content-Length 的 chunked 超大请求导致 OOM。"""
     content_length = req.headers.get("content-length")
     if content_length:
         try:
@@ -108,12 +108,30 @@ async def _read_bounded_body(req: Request, max_bytes: int) -> bytes:
                 )
         except ValueError:
             pass
-    raw_body = await req.body()
-    if len(raw_body) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail="Request payload too large",
-        )
+
+    cached = getattr(req, "_body", None)
+    if cached is not None:
+        if len(cached) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Request payload too large",
+            )
+        return cached
+
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in req.stream():
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Request payload too large",
+            )
+        chunks.append(chunk)
+    raw_body = b"".join(chunks)
+    req._body = raw_body
     return raw_body
 
 

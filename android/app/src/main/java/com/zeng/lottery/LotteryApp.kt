@@ -400,11 +400,15 @@ fun LotteryApp(
                         isSyncingCloud = isSyncingCloud,
                         lockedPrimary = lockedPrimary,
                         excludedPrimary = excludedPrimary,
+                        lockedSecondary = lockedSecondary,
+                        excludedSecondary = excludedSecondary,
                         onLotterySelected = { viewModel.selectLottery(it) },
                         onRefreshStats = { viewModel.refreshStats() },
                         onTriggerCloudSync = { viewModel.triggerCloudSync() },
                         onLockPrimary = { viewModel.lockPrimaryFromStats(it) },
-                        onExcludePrimary = { viewModel.excludePrimaryFromStats(it) }
+                        onExcludePrimary = { viewModel.excludePrimaryFromStats(it) },
+                        onLockSecondary = { viewModel.lockSecondaryFromStats(it) },
+                        onExcludeSecondary = { viewModel.excludeSecondaryFromStats(it) }
                     )
                 }
 

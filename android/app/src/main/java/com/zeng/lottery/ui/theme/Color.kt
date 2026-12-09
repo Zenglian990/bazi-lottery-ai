@@ -10,6 +10,8 @@ val FortuneGold = Color(0xFFFFB300)
 val FortuneGoldDeep = Color(0xFF8C5200)    // 宣纸浅底高对比度赤金 (WCAG AA+ 6.3:1)
 val FortuneGoldLight = Color(0xFFFFE082)
 val MysticIndigo = Color(0xFF3F51B5)
+val MysticIndigoBright = Color(0xFF8C9EFF) // 暗底高对比度清雅靛青 (WCAG AAA 8.1:1)
+val MysticIndigoDeep = Color(0xFF303F9F)   // 宣纸浅底高对比度深靛蓝 (WCAG AAA 8.0:1)
 
 // 玄墨暗夜色板
 val DarkBackground = Color(0xFF0F1117)

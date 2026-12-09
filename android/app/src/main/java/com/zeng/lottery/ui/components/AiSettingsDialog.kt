@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,9 +26,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -38,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,10 +56,16 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zeng.lottery.ai.AiConfig
+import com.zeng.lottery.ai.AiDivinationManager
 import com.zeng.lottery.ai.AiProvider
+import com.zeng.lottery.ai.AiSecurityUtils
 import com.zeng.lottery.ai.OpenAiClient
+import com.zeng.lottery.ui.theme.ElementWood
 import com.zeng.lottery.ui.theme.FortuneGold
 import com.zeng.lottery.ui.theme.LocalAccentGold
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * AI 大模型通道配置对话框（支持后端安全中继、DeepSeek V3/R1、Gemini 2.5 与 OpenAI 兼容端点）。
@@ -88,6 +98,10 @@ fun AiSettingsDialog(
     var showGeminiKey by rememberSaveable { mutableStateOf(false) }
     var showOpenAiKey by rememberSaveable { mutableStateOf(false) }
     var validationError by rememberSaveable { mutableStateOf<String?>(null) }
+    var statusNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    var isTestingConnection by rememberSaveable { mutableStateOf(false) }
+    var testSuccess by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
 
     val urlPresets = listOf(
         Pair("OpenAI", "https://api.openai.com/v1"),
@@ -135,6 +149,8 @@ fun AiSettingsDialog(
                             .clickable {
                                 selectedProviderName = provider.name
                                 validationError = null
+                                statusNotice = null
+                                testSuccess = null
                             }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -144,6 +160,8 @@ fun AiSettingsDialog(
                             onClick = {
                                 selectedProviderName = provider.name
                                 validationError = null
+                                statusNotice = null
+                                testSuccess = null
                             },
                             colors = RadioButtonDefaults.colors(selectedColor = accentGold)
                         )
@@ -180,6 +198,15 @@ fun AiSettingsDialog(
                     )
                 }
 
+                if (!statusNotice.isNullOrBlank()) {
+                    Text(
+                        text = statusNotice!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (testSuccess == false) MaterialTheme.colorScheme.error else ElementWood,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
                 when (selectedProvider) {
                     AiProvider.BACKEND_RELAY -> {
                         Card(
@@ -208,10 +235,15 @@ fun AiSettingsDialog(
                             visible = showDeepseekKey,
                             onToggleVisible = { showDeepseekKey = !showDeepseekKey },
                             onPaste = {
-                                val clip = clipboardManager.getText()?.text?.trim()?.replace("\r", "")?.replace("\n", "")
-                                if (!clip.isNullOrBlank()) {
+                                val rawClip = clipboardManager.getText()?.text ?: ""
+                                val clip = AiSecurityUtils.sanitizeApiKey(rawClip)
+                                if (clip.isNotBlank()) {
                                     deepseekKey = clip
                                     validationError = null
+                                    if (AiSecurityUtils.hadDirtyCharacters(rawClip)) {
+                                        testSuccess = true
+                                        statusNotice = "✓ 已自动清理粘贴内容中的 Bearer 前缀或隐藏空白字符"
+                                    }
                                 }
                             }
                         )
@@ -274,10 +306,15 @@ fun AiSettingsDialog(
                             visible = showGeminiKey,
                             onToggleVisible = { showGeminiKey = !showGeminiKey },
                             onPaste = {
-                                val clip = clipboardManager.getText()?.text?.trim()?.replace("\r", "")?.replace("\n", "")
-                                if (!clip.isNullOrBlank()) {
+                                val rawClip = clipboardManager.getText()?.text ?: ""
+                                val clip = AiSecurityUtils.sanitizeApiKey(rawClip)
+                                if (clip.isNotBlank()) {
                                     geminiKey = clip
                                     validationError = null
+                                    if (AiSecurityUtils.hadDirtyCharacters(rawClip)) {
+                                        testSuccess = true
+                                        statusNotice = "✓ 已自动清理粘贴内容中的 Bearer 前缀或隐藏空白字符"
+                                    }
                                 }
                             }
                         )
@@ -325,10 +362,15 @@ fun AiSettingsDialog(
                             visible = showOpenAiKey,
                             onToggleVisible = { showOpenAiKey = !showOpenAiKey },
                             onPaste = {
-                                val clip = clipboardManager.getText()?.text?.trim()?.replace("\r", "")?.replace("\n", "")
-                                if (!clip.isNullOrBlank()) {
+                                val rawClip = clipboardManager.getText()?.text ?: ""
+                                val clip = AiSecurityUtils.sanitizeApiKey(rawClip)
+                                if (clip.isNotBlank()) {
                                     openaiKey = clip
                                     validationError = null
+                                    if (AiSecurityUtils.hadDirtyCharacters(rawClip)) {
+                                        testSuccess = true
+                                        statusNotice = "✓ 已自动清理粘贴内容中的 Bearer 前缀或隐藏空白字符"
+                                    }
                                 }
                             }
                         )
@@ -369,19 +411,86 @@ fun AiSettingsDialog(
                         )
                     }
                 }
+
+                if (selectedProvider != AiProvider.BACKEND_RELAY) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (isTestingConnection) return@OutlinedButton
+                                validationError = null
+                                statusNotice = null
+                                testSuccess = null
+                                val (rawKey, rawUrl, rawModel) = when (selectedProvider) {
+                                    AiProvider.DIRECT_DEEPSEEK -> Triple(deepseekKey, deepseekBaseUrl, deepseekModel)
+                                    AiProvider.DIRECT_GEMINI -> Triple(geminiKey, "", geminiModel)
+                                    AiProvider.DIRECT_OPENAI -> Triple(openaiKey, openaiBaseUrl, openaiModel)
+                                    AiProvider.BACKEND_RELAY -> Triple("", "", "")
+                                }
+                                val cleanKey = AiSecurityUtils.sanitizeApiKey(rawKey)
+                                if (cleanKey.isBlank()) {
+                                    validationError = "请先填入有效的 API Key 再测试连通性"
+                                    return@OutlinedButton
+                                }
+                                isTestingConnection = true
+                                scope.launch {
+                                    val (ok, msg) = withContext(Dispatchers.IO) {
+                                        AiDivinationManager.testDirectConnection(
+                                            provider = selectedProvider,
+                                            apiKey = cleanKey,
+                                            baseUrl = rawUrl.trim(),
+                                            model = rawModel.trim()
+                                        )
+                                    }
+                                    isTestingConnection = false
+                                    testSuccess = ok
+                                    statusNotice = if (ok) "✓ $msg" else "✕ $msg"
+                                }
+                            },
+                            enabled = !isTestingConnection,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isTestingConnection) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = accentGold
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("测试中…", fontSize = 11.sp)
+                            } else {
+                                Text("测试 Key 连通性", fontSize = 11.sp, color = accentGold)
+                            }
+                        }
+
+                        TextButton(
+                            onClick = {
+                                selectedProviderName = AiProvider.BACKEND_RELAY.name
+                                validationError = null
+                                testSuccess = true
+                                statusNotice = "已切回免费典籍引擎（点击保存生效，已填 Key 仍会保留）"
+                            }
+                        ) {
+                            Text("恢复免费通道", fontSize = 11.sp)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val cleanDeepseekKey = deepseekKey.trim().replace("\r", "").replace("\n", "")
+                    val cleanDeepseekKey = AiSecurityUtils.sanitizeApiKey(deepseekKey)
                     val cleanDeepseekUrl = deepseekBaseUrl.trim().replace("\r", "").replace("\n", "").ifBlank { "https://api.deepseek.com/v1" }
                     val cleanDeepseekModel = deepseekModel.trim().ifBlank { "deepseek-chat" }
 
-                    val cleanGeminiKey = geminiKey.trim().replace("\r", "").replace("\n", "")
+                    val cleanGeminiKey = AiSecurityUtils.sanitizeApiKey(geminiKey)
                     val cleanGeminiModel = geminiModel.trim().ifBlank { "gemini-2.5-flash" }
 
-                    val cleanOpenaiKey = openaiKey.trim().replace("\r", "").replace("\n", "")
+                    val cleanOpenaiKey = AiSecurityUtils.sanitizeApiKey(openaiKey)
                     val cleanOpenaiUrl = openaiBaseUrl.trim().replace("\r", "").replace("\n", "").ifBlank { "https://api.openai.com/v1" }
                     val cleanOpenaiModel = openaiModel.trim().ifBlank { "gpt-4o-mini" }
 
@@ -389,7 +498,7 @@ fun AiSettingsDialog(
                     when (selectedProvider) {
                         AiProvider.DIRECT_DEEPSEEK -> {
                             if (cleanDeepseekKey.isBlank()) {
-                                validationError = "请填写 DeepSeek API Key，或切换回云端安全中继"
+                                validationError = "请填写有效的 DeepSeek API Key（禁止纯空白/中文字符），或点击“恢复免费通道”"
                                 return@Button
                             }
                             val (ok, msg) = OpenAiClient.validateDirectBaseUrl(cleanDeepseekUrl)
@@ -400,13 +509,13 @@ fun AiSettingsDialog(
                         }
                         AiProvider.DIRECT_GEMINI -> {
                             if (cleanGeminiKey.isBlank()) {
-                                validationError = "请填写 Google Gemini API Key，或切换回云端安全中继"
+                                validationError = "请填写有效的 Google Gemini API Key，或点击“恢复免费通道”"
                                 return@Button
                             }
                         }
                         AiProvider.DIRECT_OPENAI -> {
                             if (cleanOpenaiKey.isBlank()) {
-                                validationError = "请填写 OpenAI 兼容 API Key，或切换回云端安全中继"
+                                validationError = "请填写有效的 OpenAI 兼容 API Key，或点击“恢复免费通道”"
                                 return@Button
                             }
                             val (ok, msg) = OpenAiClient.validateDirectBaseUrl(cleanOpenaiUrl)

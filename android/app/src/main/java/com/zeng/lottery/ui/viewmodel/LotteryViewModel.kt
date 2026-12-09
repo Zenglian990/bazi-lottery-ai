@@ -324,11 +324,9 @@ class LotteryViewModel @JvmOverloads constructor(
         invalidateAiDivination()
 
         nameDebounceJob?.cancel()
-        if (name.isNotBlank()) {
-            nameDebounceJob = viewModelScope.launch {
-                delay(350L)
-                refreshDestinyAndRecommend()
-            }
+        nameDebounceJob = viewModelScope.launch {
+            delay(350L)
+            refreshDestinyAndRecommend()
         }
     }
 
@@ -579,6 +577,55 @@ class LotteryViewModel @JvmOverloads constructor(
         _toastMessage.value = "已将号码 $ball 设为【杀号】并立即重算吉数"
     }
 
+    /**
+     * 供「冷热走势」蓝球/后区热力矩阵点击号码格一键定胆或取消定胆，并立即刷新推荐号码。
+     */
+    fun lockSecondaryFromStats(ball: String) {
+        val lt = _selectedLottery.value
+        lt.secondaryRange ?: return
+        val maxLock = lt.secondaryCount.coerceAtLeast(1)
+        val curLocked = _lockedSecondary.value
+        if (ball in curLocked) {
+            _lockedSecondary.value = curLocked - ball
+            reroll()
+            _toastMessage.value = "已取消后区号码 $ball 的【定胆】，吉数已自动刷新"
+            return
+        }
+        if (curLocked.size >= maxLock) {
+            _toastMessage.value = "后区定胆已满 ($maxLock 个)，请先取消部分胆码"
+            return
+        }
+        _excludedSecondary.value = _excludedSecondary.value - ball
+        _lockedSecondary.value = curLocked + ball
+        reroll()
+        _toastMessage.value = "已将后区号码 $ball 设为【定胆】并立即重算吉数"
+    }
+
+    /**
+     * 供「冷热走势」蓝球/后区热力矩阵点击号码格一键杀号或取消杀号，并立即刷新推荐号码。
+     */
+    fun excludeSecondaryFromStats(ball: String) {
+        val lt = _selectedLottery.value
+        val secRange = lt.secondaryRange ?: return
+        val poolSize = secRange.last - secRange.first + 1
+        val maxExclude = minOf(12, (poolSize - lt.secondaryCount).coerceAtLeast(1))
+        val curExcluded = _excludedSecondary.value
+        if (ball in curExcluded) {
+            _excludedSecondary.value = curExcluded - ball
+            reroll()
+            _toastMessage.value = "已取消后区号码 $ball 的【杀号】，吉数已自动刷新"
+            return
+        }
+        if (curExcluded.size >= maxExclude) {
+            _toastMessage.value = "后区杀号已达上限 ($maxExclude 个)"
+            return
+        }
+        _lockedSecondary.value = _lockedSecondary.value - ball
+        _excludedSecondary.value = curExcluded + ball
+        reroll()
+        _toastMessage.value = "已将后区号码 $ball 设为【杀号】并立即重算吉数"
+    }
+
     fun selectLottery(type: LotteryType) {
         val changed = _selectedLottery.value != type
         _selectedLottery.value = type
@@ -711,6 +758,8 @@ class LotteryViewModel @JvmOverloads constructor(
             return
         }
 
+        // 主动摇号时终止可能尚未完成的冷启动同步，防止异步回调覆盖用户最新的定胆/杀号或策略
+        refreshJob?.cancel()
         rerollJob?.cancel()
         rerollJob = viewModelScope.launch {
             _isRecommending.value = true
@@ -982,6 +1031,7 @@ class LotteryViewModel @JvmOverloads constructor(
                     val statsDef = async { repository.getStats(targetType) }
                     val histDef = async { repository.getHistoryDraws(targetType, 50) }
                     val recDef = async {
+                        val (wb, wf, wo) = activeWeightTriple()
                         repository.getRecommendations(
                             destiny = d,
                             lotteryType = targetType,
@@ -990,7 +1040,14 @@ class LotteryViewModel @JvmOverloads constructor(
                             userName = curName,
                             lunarDate = curLunar,
                             isMale = curMale,
-                            longitude = curLon.toFloat()
+                            longitude = curLon.toFloat(),
+                            wBazi = wb,
+                            wFreq = wf,
+                            wOmission = wo,
+                            lockedPrimary = _lockedPrimary.value.toList(),
+                            excludedPrimary = _excludedPrimary.value.toList(),
+                            lockedSecondary = _lockedSecondary.value.toList(),
+                            excludedSecondary = _excludedSecondary.value.toList()
                         )
                     }
                     _todayFortune.value = tfDef.await()

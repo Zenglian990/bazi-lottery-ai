@@ -99,6 +99,11 @@ class OpenAiClient(private val okHttpClient: OkHttpClient) {
         baseUrl: String,
         model: String
     ): Flow<String> = callbackFlow {
+        val cleanKey = AiSecurityUtils.sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
+            close(IOException("API Key 格式无效或为空，请检查是否包含非法字符"))
+            return@callbackFlow
+        }
         val (valid, cleanBaseOrErr) = validateDirectBaseUrl(baseUrl)
         if (!valid) {
             close(IOException(cleanBaseOrErr))
@@ -109,7 +114,7 @@ class OpenAiClient(private val okHttpClient: OkHttpClient) {
         } else {
             "$cleanBaseOrErr/v1/chat/completions"
         }
-        val targetModel = model.ifBlank { "gpt-4o-mini" }
+        val targetModel = model.trim().ifBlank { "gpt-4o-mini" }
 
         val isReasoningModel = targetModel.contains("reasoner", ignoreCase = true) ||
             targetModel.startsWith("o1", ignoreCase = true) ||
@@ -137,12 +142,17 @@ class OpenAiClient(private val okHttpClient: OkHttpClient) {
         }
 
         val requestBody = jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-        val request = Request.Builder()
-            .url(endpoint)
-            .post(requestBody)
-            .header("Authorization", "Bearer $apiKey")
-            .header("Accept", "text/event-stream")
-            .build()
+        val request = try {
+            Request.Builder()
+                .url(endpoint)
+                .post(requestBody)
+                .header("Authorization", "Bearer $cleanKey")
+                .header("Accept", "text/event-stream")
+                .build()
+        } catch (e: Exception) {
+            close(IOException(AiSecurityUtils.redactSecrets("直连请求构造失败：${e.message ?: "请检查地址与 API Key"}", listOf(cleanKey))))
+            return@callbackFlow
+        }
 
         val listener = object : EventSourceListener() {
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
@@ -171,13 +181,49 @@ class OpenAiClient(private val okHttpClient: OkHttpClient) {
                     429 -> "直连 API 限流或配额不足 (HTTP 429)"
                     else -> t?.message ?: "直连大模型 SSE 连接异常 (HTTP ${code ?: "未知"})"
                 }
-                close(IOException(detail, t))
+                close(IOException(AiSecurityUtils.redactSecrets(detail, listOf(cleanKey))))
             }
         }
 
         val eventSource = EventSources.createFactory(okHttpClient).newEventSource(request, listener)
         awaitClose {
             eventSource.cancel()
+        }
+    }
+
+    /**
+     * 轻量测试 OpenAI / DeepSeek 兼容接口与 API Key 连通性（优先 GET /models 零 Token 消耗）。
+     */
+    fun testConnection(apiKey: String, baseUrl: String): Pair<Boolean, String> {
+        val cleanKey = AiSecurityUtils.sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) return Pair(false, "API Key 为空或包含非法字符")
+        val (valid, cleanBaseOrErr) = validateDirectBaseUrl(baseUrl)
+        if (!valid) return Pair(false, cleanBaseOrErr)
+        val modelsEndpoint = if (cleanBaseOrErr.endsWith("/v1")) {
+            "$cleanBaseOrErr/models"
+        } else {
+            "$cleanBaseOrErr/v1/models"
+        }
+        return try {
+            val request = Request.Builder()
+                .url(modelsEndpoint)
+                .get()
+                .header("Authorization", "Bearer $cleanKey")
+                .build()
+            okHttpClient.newCall(request).execute().use { resp ->
+                when (resp.code) {
+                    in 200..299 -> Pair(true, "连通正常！API Key 鉴权通过")
+                    401 -> Pair(false, "API Key 无效或已过期 (HTTP 401)")
+                    402 -> Pair(false, "账户余额不足，请先充值 (HTTP 402)")
+                    403 -> Pair(false, "当前 API Key 无权访问此端点 (HTTP 403)")
+                    404 -> Pair(false, "端点路径不存在，请检查 Base URL (HTTP 404)")
+                    429 -> Pair(false, "请求频率超限或额度已用尽 (HTTP 429)")
+                    else -> Pair(false, "服务端返回异常状态 (HTTP ${resp.code})")
+                }
+            }
+        } catch (e: Exception) {
+            val safe = AiSecurityUtils.redactSecrets(e.message ?: "网络连接超时", listOf(cleanKey))
+            Pair(false, "连接失败：$safe")
         }
     }
 }

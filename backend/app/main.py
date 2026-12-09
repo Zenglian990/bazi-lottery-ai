@@ -106,6 +106,76 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_security_headers)
 
 
+class MaxBodySizeMiddleware:
+    """纯 ASGI 流式请求体硬上限中间件：实时拦截超限 Content-Length 与 chunked 流，保护 512Mi 单实例免于 OOM。"""
+
+    _CHECKED_METHODS = {"POST", "PUT", "PATCH"}
+
+    def __init__(self, app: ASGIApp, max_bytes: Optional[int] = None) -> None:
+        self.app = app
+        self._max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = str(scope.get("method") or "").upper()
+        if method not in self._CHECKED_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        limit = self._max_bytes if self._max_bytes is not None else settings.MAX_REQUEST_BODY_BYTES
+        headers = dict(scope.get("headers") or [])
+        raw_cl = headers.get(b"content-length")
+        if raw_cl:
+            try:
+                if int(raw_cl.decode("latin1").strip()) > limit:
+                    resp = JSONResponse(
+                        status_code=413,
+                        content={"detail": "Request payload too large"},
+                    )
+                    await resp(scope, receive, send)
+                    return
+            except ValueError:
+                pass
+
+        chunks: list[bytes] = []
+        total = 0
+        more_body = True
+        while more_body:
+            message = await receive()
+            msg_type = message.get("type")
+            if msg_type == "http.disconnect":
+                return
+            if msg_type != "http.request":
+                continue
+            chunk = message.get("body", b"")
+            if chunk:
+                total += len(chunk)
+                if total > limit:
+                    resp = JSONResponse(
+                        status_code=413,
+                        content={"detail": "Request payload too large"},
+                    )
+                    await resp(scope, receive, send)
+                    return
+                chunks.append(chunk)
+            more_body = bool(message.get("more_body", False))
+
+        full_body = b"".join(chunks)
+        body_sent = False
+
+        async def replay_receive() -> Message:
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": full_body, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
+
+
 class GlobalRateLimitMiddleware:
     """纯 ASGI 单实例全局防刷限流中间件（按可信客户端 IP 与 RATE_LIMIT_DEFAULT_PER_MIN 滑动窗口限流）。"""
 
@@ -257,6 +327,7 @@ app.add_middleware(
     allow_methods=settings.CORS_ALLOW_METHODS,
     allow_headers=settings.CORS_ALLOW_HEADERS,
 )
+app.add_middleware(MaxBodySizeMiddleware)
 app.add_middleware(GlobalRateLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 

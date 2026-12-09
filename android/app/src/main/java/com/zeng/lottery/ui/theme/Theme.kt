@@ -17,6 +17,11 @@ import androidx.core.view.WindowCompat
  */
 val LocalAccentGold = compositionLocalOf { FortuneGold }
 
+/**
+ * 主题自适应靛青强调色：暗黑主题使用高对比度清雅靛青 (#8C9EFF)，浅色主题使用深靛蓝 (#303F9F)。
+ */
+val LocalAccentIndigo = compositionLocalOf { MysticIndigoBright }
+
 private val DarkColorScheme = darkColorScheme(
     primary = FortuneGold,
     onPrimary = Color(0xFF12141B),
@@ -26,7 +31,7 @@ private val DarkColorScheme = darkColorScheme(
     onSecondary = Color(0xFF1A0707),
     secondaryContainer = ImperialRedDark.copy(alpha = 0.35f),
     onSecondaryContainer = Color(0xFFFFCDD2),
-    tertiary = MysticIndigo,
+    tertiary = MysticIndigoBright,
     background = DarkBackground,
     onBackground = Color(0xFFECEFF1),
     surface = DarkSurface,
@@ -45,7 +50,7 @@ private val LightColorScheme = lightColorScheme(
     onSecondary = Color.White,
     secondaryContainer = FortuneGoldLight.copy(alpha = 0.45f),
     onSecondaryContainer = Color(0xFF4E342E),
-    tertiary = MysticIndigo,
+    tertiary = MysticIndigoDeep,
     background = LightBackground,
     onBackground = Color(0xFF1E1B18),
     surface = LightSurface,
@@ -74,7 +79,11 @@ fun BaziLotteryTheme(
     }
 
     val accentGold = if (darkTheme) FortuneGold else FortuneGoldDeep
-    CompositionLocalProvider(LocalAccentGold provides accentGold) {
+    val accentIndigo = if (darkTheme) MysticIndigoBright else MysticIndigoDeep
+    CompositionLocalProvider(
+        LocalAccentGold provides accentGold,
+        LocalAccentIndigo provides accentIndigo
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,

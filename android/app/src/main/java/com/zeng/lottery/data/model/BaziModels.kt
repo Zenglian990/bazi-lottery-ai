@@ -232,7 +232,11 @@ data class BaziDestinyRequest(
     @SerializedName("lunar_day")
     val lunarDay: Int? = null,
     @SerializedName("lunar_hour")
-    val lunarHour: String? = null
+    val lunarHour: String? = null,
+    @SerializedName("exact_hour")
+    val exactHour: Int? = null,
+    @SerializedName("exact_minute")
+    val exactMinute: Int? = null
 )
 
 data class BaziRecommendationRequest(
@@ -265,6 +269,10 @@ data class BaziRecommendationRequest(
     val lunarDay: Int? = null,
     @SerializedName("lunar_hour")
     val lunarHour: String? = null,
+    @SerializedName("exact_hour")
+    val exactHour: Int? = null,
+    @SerializedName("exact_minute")
+    val exactMinute: Int? = null,
     @SerializedName("locked_primary")
     val lockedPrimary: List<String>? = null,
     @SerializedName("excluded_primary")
@@ -294,7 +302,11 @@ data class TodayFortuneRequest(
     val lunarDay: Int? = null,
     @SerializedName("lunar_hour")
     val lunarHour: String? = null,
-    val gender: String = "male"
+    val gender: String = "male",
+    @SerializedName("exact_hour")
+    val exactHour: Int? = null,
+    @SerializedName("exact_minute")
+    val exactMinute: Int? = null
 )
 
 data class TodayResonance(

@@ -36,7 +36,7 @@ def _parse_bool(raw: Optional[str], default: bool = False) -> bool:
 
 class Settings:
     PROJECT_NAME: str = "曾练彩票助手 - 易道乾坤与大数据分析中枢"
-    VERSION: str = "1.5.1"
+    VERSION: str = "1.5.2"
     API_V1_PREFIX: str = "/api"
 
     # 运行环境配置（默认生产模式 fail-closed）
@@ -59,6 +59,7 @@ class Settings:
     TRUSTED_PROXY_COUNT: int = max(1, int(os.getenv("TRUSTED_PROXY_COUNT", "1")))
     TRUST_X_FORWARDED_FOR: bool = _parse_bool(os.getenv("TRUST_X_FORWARDED_FOR"), default=True)
     MAX_AI_BODY_BYTES: int = int(os.getenv("MAX_AI_BODY_BYTES", "65536"))
+    MAX_REQUEST_BODY_BYTES: int = max(4096, int(os.getenv("MAX_REQUEST_BODY_BYTES", "65536")))
 
     # 数据库与 GCS 零成本快照持久化配置
     DB_PATH: Path = Path(os.getenv("LOTTERY_DB_PATH", str(DB_DIR / "lottery.db")))

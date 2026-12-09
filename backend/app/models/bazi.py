@@ -52,6 +52,18 @@ class _BaseBaziInputModel(BaseModel):
         description="缘主姓名 (结合五格剖象与笔画数理)",
     )
     shichen: Optional[str] = Field(default=None, max_length=16, description="出生时辰 (如: 早子时, 晚子时, 丑时...)")
+    exact_hour: Optional[int] = Field(
+        default=None,
+        ge=0,
+        le=23,
+        description="精确出生小时 (0-23)，显式传入时优先于笼统时辰中心点参与真太阳时计算",
+    )
+    exact_minute: Optional[int] = Field(
+        default=None,
+        ge=0,
+        le=59,
+        description="精确出生分钟 (0-59)，配合 exact_hour 实现分钟级真太阳时换时辰",
+    )
     apply_eot: Optional[bool] = Field(default=None, description="是否叠加天文均时差(Equation of Time)校正真太阳时")
     is_dst: bool = Field(default=False, description="是否1986-1991中国夏令时期间按夏令时表记录")
 

@@ -25,12 +25,43 @@ class AiDivinationManager(
     private val backendAiClient = BackendAiClient(okHttpClient)
 
     companion object {
+        private val sharedTestClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .writeTimeout(12, TimeUnit.SECONDS)
+                .build()
+        }
+
         fun defaultClient(): OkHttpClient {
             return OkHttpClient.Builder()
                 .connectTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(90, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
                 .build()
+        }
+
+        /**
+         * 轻量测试直连 API Key 连通性（零 Token 消耗，不回显任何明文密钥）。
+         */
+        fun testDirectConnection(
+            provider: AiProvider,
+            apiKey: String,
+            baseUrl: String,
+            model: String
+        ): Pair<Boolean, String> {
+            return when (provider) {
+                AiProvider.DIRECT_GEMINI -> GeminiClient(sharedTestClient).testConnection(apiKey, model)
+                AiProvider.DIRECT_DEEPSEEK -> OpenAiClient(sharedTestClient).testConnection(
+                    apiKey = apiKey,
+                    baseUrl = baseUrl.ifBlank { "https://api.deepseek.com/v1" }
+                )
+                AiProvider.DIRECT_OPENAI -> OpenAiClient(sharedTestClient).testConnection(
+                    apiKey = apiKey,
+                    baseUrl = baseUrl.ifBlank { "https://api.openai.com/v1" }
+                )
+                AiProvider.BACKEND_RELAY -> Pair(true, "当前为云端免配置典籍通道，无需额外 Key")
+            }
         }
     }
 
@@ -76,15 +107,14 @@ class AiDivinationManager(
                     onFallback?.invoke("未配置 Gemini API Key，当前展示本地典籍卦辞；可点击右上角设置图标填入密钥。")
                     null
                 } else {
-                    val prompt = "${AiPromptBuilder.buildSystemPrompt()}\n\n${
-                        AiPromptBuilder.buildUserPrompt(
-                            lotteryType, primaryNumbers, secondaryNumbers, destiny, birthDateTime, userName
-                        )
-                    }"
+                    val userPrompt = AiPromptBuilder.buildUserPrompt(
+                        lotteryType, primaryNumbers, secondaryNumbers, destiny, birthDateTime, userName
+                    )
                     geminiClient.streamDivination(
-                        prompt = prompt,
+                        prompt = userPrompt,
                         apiKey = config.geminiApiKey,
-                        model = config.geminiModel.ifBlank { "gemini-2.5-flash" }
+                        model = config.geminiModel.ifBlank { "gemini-2.5-flash" },
+                        systemPrompt = AiPromptBuilder.buildSystemPrompt()
                     )
                 }
             }
@@ -128,7 +158,16 @@ class AiDivinationManager(
             return@flow
         }
 
+        val isDirectProvider = config.provider != AiProvider.BACKEND_RELAY
+        val knownSecrets = listOf(config.deepseekApiKey, config.geminiApiKey, config.openaiApiKey)
+            .map { AiSecurityUtils.sanitizeApiKey(it) }
+            .filter { it.length >= 6 }
+
         var receivedContentChars = 0
+        val fullContentBuilder = StringBuilder()
+        var complianceTail = ""
+        val holdBackChars = 6
+
         try {
             upstreamFlow.collect { chunk ->
                 if (chunk.startsWith(OpenAiClient.REASONING_TAG)) {
@@ -142,22 +181,67 @@ class AiDivinationManager(
                         onFallback?.invoke(reason)
                     }
                 } else if (chunk.isNotEmpty()) {
-                    receivedContentChars += chunk.length
-                    emit(chunk)
+                    if (isDirectProvider) {
+                        // 滑动尾部 6 字符缓冲，防止跨 chunk 切开的违禁承诺词绕过清洗
+                        val combined = AiSecurityUtils.sanitizeComplianceText(complianceTail + chunk)
+                        if (combined.length > holdBackChars) {
+                            val emitPart = combined.substring(0, combined.length - holdBackChars)
+                            complianceTail = combined.substring(combined.length - holdBackChars)
+                            receivedContentChars += emitPart.length
+                            fullContentBuilder.append(emitPart)
+                            emit(emitPart)
+                        } else {
+                            complianceTail = combined
+                        }
+                    } else {
+                        receivedContentChars += chunk.length
+                        fullContentBuilder.append(chunk)
+                        emit(chunk)
+                    }
+                }
+            }
+            if (isDirectProvider && complianceTail.isNotEmpty()) {
+                val flushed = AiSecurityUtils.sanitizeComplianceText(complianceTail)
+                complianceTail = ""
+                if (flushed.isNotEmpty()) {
+                    receivedContentChars += flushed.length
+                    fullContentBuilder.append(flushed)
+                    emit(flushed)
                 }
             }
             if (receivedContentChars == 0) {
                 onFallback?.invoke("大模型返回空响应，已自动切换本地典籍卦辞兜底。")
                 emitAllFallback(lotteryType, primaryNumbers, secondaryNumbers, destiny, userName)
+            } else if (isDirectProvider) {
+                val missingDisclaimer = AiSecurityUtils.buildMissingDisclaimerSuffix(fullContentBuilder.toString())
+                if (missingDisclaimer.isNotEmpty()) {
+                    emit(missingDisclaimer)
+                }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
-            val reason = e.message?.takeIf { it.isNotBlank() } ?: "网络或上游服务不可用"
+            if (isDirectProvider && complianceTail.isNotEmpty() && receivedContentChars >= 40) {
+                val flushed = AiSecurityUtils.sanitizeComplianceText(complianceTail)
+                complianceTail = ""
+                if (flushed.isNotEmpty()) {
+                    receivedContentChars += flushed.length
+                    fullContentBuilder.append(flushed)
+                    emit(flushed)
+                }
+            }
+            val rawReason = e.message?.takeIf { it.isNotBlank() } ?: "网络或上游服务不可用"
+            val reason = AiSecurityUtils.redactSecrets(rawReason, knownSecrets)
             if (receivedContentChars < 40) {
                 onFallback?.invoke("$reason，已切换本地典籍卦辞兜底。")
                 emitAllFallback(lotteryType, primaryNumbers, secondaryNumbers, destiny, userName)
             } else {
+                if (isDirectProvider) {
+                    val missingDisclaimer = AiSecurityUtils.buildMissingDisclaimerSuffix(fullContentBuilder.toString())
+                    if (missingDisclaimer.isNotEmpty()) {
+                        emit(missingDisclaimer)
+                    }
+                }
                 onFallback?.invoke("流式传输在收尾阶段中断：$reason")
             }
         }

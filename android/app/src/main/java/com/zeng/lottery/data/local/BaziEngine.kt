@@ -264,7 +264,12 @@ object BaziEngine {
     /**
      * 量化 110 分制五行能量，按原局弱强动态排列喜用神，并输出细化身强弱等级与 8 步大运详表。
      */
-    fun analyzeDestiny(dt: LocalDateTime, isMale: Boolean = true, longitude: Double = 120.0): BaziDestiny {
+    fun analyzeDestiny(
+        dt: LocalDateTime,
+        isMale: Boolean = true,
+        longitude: Double = 120.0,
+        userName: String = "缘主"
+    ): BaziDestiny {
         val calcDt = adjustTrueSolarTime(dt, longitude = longitude)
         val fourPillars = calculateFourPillars(dt, longitude = longitude)
 
@@ -344,11 +349,19 @@ object BaziEngine {
             calcDt.year, calcDt.monthValue, calcDt.dayOfMonth, calcDt.hour, calcDt.minute, calcDt.second
         )
         val lunarObj = solarObj.lunar
-        // 统一使用八字立春年干支及对应地支生肖，防止立春前标题干支与生肖矛盾
+        // 与后端 bazi_engine.py 严格对齐：立春与春节交界期同时展示农历年并附注 [八字XX年]
+        val lunarYearGz = getYearGanZhi(lunarObj.year)
+        val lunarZodiac = getZodiac(lunarObj.year)
         val baziYearGz = fourPillars.year.fullText
-        val yearZodiac = getZodiacFromBranch(fourPillars.year.branch)
         val shichenTitle = getShichenName(calcDt.hour)
-        val formattedLunar = "${lunarObj.year}年 (${baziYearGz}${yearZodiac}年) 农历${lunarObj.monthInChinese}月${lunarObj.dayInChinese} $shichenTitle"
+        val baseLunarText = "${lunarObj.year}年 (${lunarYearGz}${lunarZodiac}年) 农历${lunarObj.monthInChinese}月${lunarObj.dayInChinese} $shichenTitle"
+        val formattedLunar = if (baziYearGz != lunarYearGz) {
+            "$baseLunarText [八字${baziYearGz}年]"
+        } else {
+            baseLunarText
+        }
+        val effectiveName = userName.trim().ifBlank { "缘主" }
+        val offlineNameNum = OfflineNameNumerology.analyze(effectiveName)
 
         val isYangYear = fourPillars.year.stem in listOf("甲", "丙", "戊", "庚", "壬")
         val dayunForward = if (isMale) isYangYear else !isYangYear
@@ -392,11 +405,13 @@ object BaziEngine {
             xiYongShen = xiYongShenZh,
             jiShen = jiShenZh,
             shichen = shichenTitle,
+            userName = effectiveName,
             gender = if (isMale) "male" else "female",
             dayunForward = dayunForward,
             dayunStartAge = dayunStartAge,
             dayunList = dayunList,
-            dayunDetails = dayunDetails
+            dayunDetails = dayunDetails,
+            nameNumerology = offlineNameNum
         )
     }
 
@@ -592,12 +607,7 @@ object BaziEngine {
         longitude: Double = 120.0
     ): BaziDestiny {
         val solarDt = lunarToSolar(lunar)
-        val destiny = analyzeDestiny(solarDt, isMale, longitude = longitude)
-        val formattedLunarText = "${lunar.year}年 (${lunar.ganzhiYear}${getZodiac(lunar.year)}年) 农历${lunar.monthZh}${lunar.dayZh} ${lunar.shichenZh}"
-        return destiny.copy(
-            solarDatetime = solarDt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")),
-            lunarDatetime = formattedLunarText,
-            userName = userName
-        )
+        val effectiveName = userName.trim().ifBlank { "缘主" }
+        return analyzeDestiny(solarDt, isMale, longitude = longitude, userName = effectiveName)
     }
 }

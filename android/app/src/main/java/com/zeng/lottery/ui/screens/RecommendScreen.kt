@@ -87,7 +87,10 @@ import com.zeng.lottery.ui.theme.FortuneGold
 import com.zeng.lottery.ui.theme.ImperialRed
 import com.zeng.lottery.ui.theme.LocalAccentGold
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -798,6 +801,37 @@ private fun ConstraintBallChip(
     }
 }
 
+private val CHINA_ZONE_ID: ZoneId = ZoneId.of("Asia/Shanghai")
+
+/**
+ * 判断某张收藏注单是否属于「待开奖新注单」：
+ * 若收藏时间晚于最新已开奖期 drawDate 当晚 21:30 (北京时间)，则该注应面向下一期开奖，默认不拿上一期历史奖号宣判中奖/未中奖。
+ */
+fun isTicketAwaitingDraw(ticketTimestampMillis: Long, latestDrawDate: String?): Boolean {
+    if (latestDrawDate.isNullOrBlank()) return false
+    return try {
+        val drawDate = LocalDate.parse(latestDrawDate.trim().take(10))
+        val drawCutoffMillis = drawDate.atTime(LocalTime.of(21, 30))
+            .atZone(CHINA_ZONE_ID)
+            .toInstant()
+            .toEpochMilli()
+        ticketTimestampMillis > drawCutoffMillis
+    } catch (_: Exception) {
+        false
+    }
+}
+
+/**
+ * 格式化未中奖对奖摘要：无蓝球/后区的单区彩种（福彩3D）显示“按位命中 X 位”，不再错误拼接“+0”。
+ */
+fun formatTicketMissSummary(lotteryType: LotteryType, prize: PrizeCheckResult): String {
+    return if (lotteryType.secondaryCount == 0) {
+        "第${prize.issue}期：按位命中 ${prize.primaryHitCount} 位 (${prize.prizeLevel})"
+    } else {
+        "第${prize.issue}期：命中 ${prize.primaryHitCount}+${prize.secondaryHitCount} (${prize.prizeLevel})"
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryTicketsDialog(
@@ -816,7 +850,7 @@ private fun HistoryTicketsDialog(
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var showPrizeSummary by rememberSaveable { mutableStateOf(true) }
 
-    // 支持按彩种切换对奖期号（默认 null 代表对照最新一期），并随 drawsByType 异步拉回实时刷新
+    // 支持按彩种切换对奖期号（null 代表默认自动模式：已开奖注单对照最新一期，开奖后新收藏注单标记为待开奖）
     val selectedIssueByLottery = remember { mutableStateMapOf<LotteryType, String>() }
     val issueSelectionsSnapshot = selectedIssueByLottery.toMap()
 
@@ -824,23 +858,44 @@ private fun HistoryTicketsDialog(
         savedTickets.map { it.lotteryType }.distinct()
     }
 
-    val prizeResults = remember(savedTickets, drawsByType, issueSelectionsSnapshot) {
-        savedTickets.associate { ticket ->
-            val draws = drawsByType[ticket.lotteryType].orEmpty()
-            val chosenIssue = issueSelectionsSnapshot[ticket.lotteryType]
-            val targetDraw = if (!chosenIssue.isNullOrBlank()) {
-                draws.firstOrNull { it.issue == chosenIssue } ?: draws.firstOrNull()
-            } else {
-                draws.firstOrNull()
+    // 记录自动模式下处于“待开奖”的新注单（key -> 最新已开奖期号）
+    val awaitingDrawByTicketId = remember(savedTickets, drawsByType, issueSelectionsSnapshot) {
+        buildMap<String, String> {
+            savedTickets.forEach { ticket ->
+                val manualIssue = issueSelectionsSnapshot[ticket.lotteryType]
+                val latestDraw = drawsByType[ticket.lotteryType].orEmpty().firstOrNull()
+                if (manualIssue.isNullOrBlank() && latestDraw != null &&
+                    isTicketAwaitingDraw(ticket.timestamp, latestDraw.drawDate)
+                ) {
+                    put(ticket.id, latestDraw.issue)
+                }
             }
-            val result = if (targetDraw != null) {
-                onCheckTicketAgainstDraw(ticket, targetDraw)
-            } else {
-                onCheckPrize(ticket)
-            }
-            ticket.id to result
         }
     }
+
+    val prizeResults = remember(savedTickets, drawsByType, issueSelectionsSnapshot, awaitingDrawByTicketId) {
+        savedTickets.associate { ticket ->
+            if (ticket.id in awaitingDrawByTicketId) {
+                ticket.id to null
+            } else {
+                val draws = drawsByType[ticket.lotteryType].orEmpty()
+                val chosenIssue = issueSelectionsSnapshot[ticket.lotteryType]
+                val targetDraw = if (!chosenIssue.isNullOrBlank()) {
+                    draws.firstOrNull { it.issue == chosenIssue } ?: draws.firstOrNull()
+                } else {
+                    draws.firstOrNull()
+                }
+                val result = if (targetDraw != null) {
+                    onCheckTicketAgainstDraw(ticket, targetDraw)
+                } else {
+                    onCheckPrize(ticket)
+                }
+                ticket.id to result
+            }
+        }
+    }
+    val awaitingCount = awaitingDrawByTicketId.size
+    val checkedCount = savedTickets.size - awaitingCount
     val wonCount = prizeResults.values.count { it?.isWon == true }
 
     AlertDialog(
@@ -913,10 +968,17 @@ private fun HistoryTicketsDialog(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (wonCount > 0) {
-                                        "对照选定官方开奖：共核验 ${savedTickets.size} 注，命中中奖 $wonCount 注！"
-                                    } else {
-                                        "已自动核验全部 ${savedTickets.size} 注（支持下方切换往期期号复盘，金环标出命中球）"
+                                    text = when {
+                                        wonCount > 0 && awaitingCount > 0 ->
+                                            "已核验 $checkedCount 注，命中中奖 $wonCount 注！另有 $awaitingCount 注待开奖"
+                                        wonCount > 0 ->
+                                            "对照选定官方开奖：共核验 $checkedCount 注，命中中奖 $wonCount 注！"
+                                        awaitingCount == savedTickets.size ->
+                                            "当前 $awaitingCount 注均在最新期开奖后收藏，静候下期开奖（点下方期号可试对往期）"
+                                        awaitingCount > 0 ->
+                                            "已核验 $checkedCount 注（未中奖）· 另有 $awaitingCount 注待开奖"
+                                        else ->
+                                            "已自动核验全部 $checkedCount 注（支持下方切换往期期号复盘，金环标出命中球）"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 11.sp,
@@ -927,15 +989,18 @@ private fun HistoryTicketsDialog(
                         }
                     }
 
-                    // 按收藏彩种提供最近 10 期开奖期号切换条（解决前几天收藏票无法对往期痛点）
+                    // 按收藏彩种提供最近 10 期开奖期号切换条（含“自动识别”与往期试对）
                     involvedTypes.forEach { lt ->
                         val recentDraws = drawsByType[lt].orEmpty().take(10)
-                        if (recentDraws.size > 1) {
+                        if (recentDraws.isNotEmpty()) {
                             item(key = "issue_picker_${lt.code}") {
-                                val activeIssue = selectedIssueByLottery[lt] ?: recentDraws.first().issue
+                                val manualIssue = selectedIssueByLottery[lt]
+                                val hasAwaitingForType = savedTickets.any {
+                                    it.lotteryType == lt && it.id in awaitingDrawByTicketId
+                                }
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = "${lt.title} 对奖期号（最新第 ${recentDraws.first().issue} 期）：",
+                                        text = "${lt.title} 对奖期号（最新已开第 ${recentDraws.first().issue} 期 · 点期号可试对往期）：",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -946,8 +1011,30 @@ private fun HistoryTicketsDialog(
                                             .horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        if (hasAwaitingForType || !manualIssue.isNullOrBlank()) {
+                                            val isAutoSelected = manualIssue.isNullOrBlank()
+                                            FilterChip(
+                                                selected = isAutoSelected,
+                                                onClick = { selectedIssueByLottery.remove(lt) },
+                                                label = {
+                                                    Text(
+                                                        text = "自动识别",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = if (isAutoSelected) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = accentGold.copy(alpha = 0.22f),
+                                                    selectedLabelColor = accentGold
+                                                )
+                                            )
+                                        }
                                         recentDraws.forEachIndexed { dIdx, dItem ->
-                                            val isCur = dItem.issue == activeIssue
+                                            val isCur = if (manualIssue.isNullOrBlank()) {
+                                                !hasAwaitingForType && dIdx == 0
+                                            } else {
+                                                dItem.issue == manualIssue
+                                            }
                                             FilterChip(
                                                 selected = isCur,
                                                 onClick = { selectedIssueByLottery[lt] = dItem.issue },
@@ -971,6 +1058,7 @@ private fun HistoryTicketsDialog(
                     }
 
                     itemsIndexed(items = savedTickets, key = { _, ticket -> ticket.id }) { idx, ticket ->
+                        val awaitingIssue = awaitingDrawByTicketId[ticket.id]
                         val prize = prizeResults[ticket.id]
                         val priList = (ticket.primaryNumbers as? List<*>)?.mapNotNull {
                             (it as? Number)?.toInt() ?: it?.toString()?.toIntOrNull()
@@ -1006,12 +1094,20 @@ private fun HistoryTicketsDialog(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        if (prize != null) {
+                                        if (awaitingIssue != null) {
+                                            Text(
+                                                text = "⏳ 待开奖（晚于第${awaitingIssue}期开奖后收藏 · 点上方期号可试对往期）",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accentGold
+                                            )
+                                        } else if (prize != null) {
                                             Text(
                                                 text = if (prize.isWon) {
                                                     "🎉 第${prize.issue}期 ${prize.prizeLevel} (参考 ${prize.referencePrize})"
                                                 } else {
-                                                    "第${prize.issue}期：命中 ${prize.primaryHitCount}+${prize.secondaryHitCount} (${prize.prizeLevel})"
+                                                    formatTicketMissSummary(ticket.lotteryType, prize)
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontSize = 10.sp,

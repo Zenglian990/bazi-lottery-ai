@@ -68,7 +68,9 @@ class LotteryRepository(
                 birthDatetime = dateTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")),
                 calendarType = calendarType,
                 gender = if (isMale) "male" else "female",
-                longitude = longitude
+                longitude = longitude,
+                exactHour = dateTime.hour,
+                exactMinute = dateTime.minute
             )
             withTimeout(26000L) {
                 val remote = apiService.calculateDestiny(req)
@@ -102,7 +104,9 @@ class LotteryRepository(
                 lunarYear = lunarDate.year,
                 lunarMonth = lunarDate.month,
                 lunarDay = lunarDate.day,
-                lunarHour = lunarDate.shichenZh
+                lunarHour = lunarDate.shichenZh,
+                exactHour = lunarDate.hour,
+                exactMinute = lunarDate.minute
             )
             withTimeout(26000L) {
                 val remote = apiService.calculateDestiny(req)
@@ -138,7 +142,9 @@ class LotteryRepository(
                 lunarMonth = lunarDate?.month,
                 lunarDay = lunarDate?.day,
                 lunarHour = lunarDate?.shichenZh,
-                gender = if (isMale) "male" else "female"
+                gender = if (isMale) "male" else "female",
+                exactHour = lunarDate?.hour,
+                exactMinute = lunarDate?.minute
             )
             withTimeout(22000L) {
                 val remote = apiService.getTodayFortune(req)
@@ -234,6 +240,8 @@ class LotteryRepository(
                 lunarDay = lunarDate?.day,
                 isLeapMonth = lunarDate?.isLeap ?: false,
                 lunarHour = lunarDate?.shichenZh ?: destiny.shichen,
+                exactHour = lunarDate?.hour,
+                exactMinute = lunarDate?.minute,
                 gender = effectiveGender,
                 longitude = longitude,
                 wBazi = wBazi,

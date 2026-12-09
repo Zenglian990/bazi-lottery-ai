@@ -185,14 +185,22 @@ def calculate_four_pillars(
     gender: Optional[str] = "male",
     apply_eot: Optional[bool] = None,
     is_dst: bool = False,
+    exact_hour: Optional[int] = None,
+    exact_minute: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     计算精准四柱八字、五行量化、起运岁数与前 8 步大运。
     - 严禁覆盖用户显式传入的 sect（1=早子时换日派，2=晚子时派）；
     - 非空非法 birth_datetime 抛出 ValueError，不再静默回退当前时间；
+    - 显式传入 exact_hour/exact_minute 时优先按精确时分参与真太阳时校正，避免笼统时辰覆盖真实分钟；
     - 农历 29 天小月安全钳制并记录 calendar_warnings，假闰月明确记录校验错误/提示；
     - 经度校正后 lunar_datetime 时辰严格与校正后四柱时支一致。
     """
+    if exact_hour is not None and not (0 <= int(exact_hour) <= 23):
+        raise ValueError(f"exact_hour 超出范围 (0-23): {exact_hour}")
+    if exact_minute is not None and not (0 <= int(exact_minute) <= 59):
+        raise ValueError(f"exact_minute 超出范围 (0-59): {exact_minute}")
+
     shichen_to_use = lunar_hour or shichen
     shichen_parsed = parse_shichen(shichen_to_use)
     effective_sect = sect if sect in (1, 2) else 2
@@ -261,6 +269,11 @@ def calculate_four_pillars(
                 else (now_dt.hour, now_dt.minute, now_dt.second)
             )
 
+        if exact_hour is not None:
+            raw_h = int(exact_hour)
+            raw_mi = int(exact_minute) if exact_minute is not None else 0
+            raw_s = 0
+
         if not (1900 <= y <= 2100 and 1 <= m <= 12 and 1 <= d <= 30):
             raise ValueError(f"农历日期超出支持范围: {y}-{m}-{d}")
 
@@ -322,7 +335,14 @@ def calculate_four_pillars(
         else:
             base_dt = parse_datetime_str(birth_datetime)
 
-        if shichen_parsed:
+        if exact_hour is not None:
+            base_dt = base_dt.replace(
+                hour=int(exact_hour),
+                minute=int(exact_minute) if exact_minute is not None else 0,
+                second=0,
+                microsecond=0,
+            )
+        elif shichen_parsed:
             base_dt = base_dt.replace(
                 hour=shichen_parsed[0], minute=shichen_parsed[1], second=0, microsecond=0
             )

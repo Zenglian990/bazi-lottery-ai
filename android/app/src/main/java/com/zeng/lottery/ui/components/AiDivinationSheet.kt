@@ -74,7 +74,7 @@ import com.zeng.lottery.ai.AiConfig
 import com.zeng.lottery.ai.AiProvider
 import com.zeng.lottery.ui.theme.ImperialRed
 import com.zeng.lottery.ui.theme.LocalAccentGold
-import com.zeng.lottery.ui.theme.MysticIndigo
+import com.zeng.lottery.ui.theme.LocalAccentIndigo
 
 /**
  * 易道大师实时流式 AI 解盘底部面板。
@@ -423,16 +423,86 @@ fun AiDivinationSheet(
     }
 }
 
+/**
+ * 解盘结构化章节数据。
+ */
+data class DivinationSection(
+    val header: String,
+    val body: String
+)
+
+private val STANDARD_DIVINATION_HEADERS = listOf(
+    "【命盘乾坤】",
+    "【数理玄机】",
+    "【五行合局】",
+    "【灵感吉言】",
+    "【理性倡议】"
+)
+
+private val LEADING_MD_PREFIX_REGEX = Regex("^\\s*(?:#{1,4}\\s*|\\*\\*|__)?\\s*")
+private val STANDALONE_HEADER_LINE_REGEX = Regex("^【[^】]{2,8}】(?:\\*\\*|__)?\\s*$")
+
+/**
+ * 精准切分解盘五段式章节：
+ * 仅识别行首标准五章标题（或独立成行的【XX】小标题），严防正文行内专名括号（如缘主【曾先生】、【身强】、号码【01, 08】）被误切碎。
+ */
+fun splitDivinationSections(text: String): List<DivinationSection> {
+    if (text.isBlank()) return emptyList()
+
+    val sections = mutableListOf<DivinationSection>()
+    var currentHeader = ""
+    val currentBodyLines = mutableListOf<String>()
+
+    fun flushCurrent() {
+        val bodyText = currentBodyLines.joinToString("\n").trim()
+        if (currentHeader.isNotEmpty() || bodyText.isNotEmpty()) {
+            sections.add(DivinationSection(header = currentHeader, body = bodyText))
+        }
+        currentBodyLines.clear()
+    }
+
+    for (rawLine in text.replace("\r\n", "\n").split("\n")) {
+        val strippedLine = LEADING_MD_PREFIX_REGEX.replaceFirst(rawLine, "")
+        val matchedStandard = STANDARD_DIVINATION_HEADERS.firstOrNull { strippedLine.startsWith(it) }
+
+        if (matchedStandard != null) {
+            flushCurrent()
+            currentHeader = matchedStandard
+            val rest = strippedLine
+                .removePrefix(matchedStandard)
+                .trimStart('*', '_', ':', '：', ' ')
+                .trimEnd()
+            if (rest.isNotEmpty()) {
+                currentBodyLines.add(rest)
+            }
+        } else if (STANDALONE_HEADER_LINE_REGEX.matches(strippedLine.trim())) {
+            val endIdx = strippedLine.indexOf('】')
+            if (endIdx > 0) {
+                flushCurrent()
+                currentHeader = strippedLine.substring(0, endIdx + 1)
+            } else {
+                currentBodyLines.add(rawLine)
+            }
+        } else {
+            currentBodyLines.add(rawLine)
+        }
+    }
+    flushCurrent()
+    return sections
+}
+
 @Composable
 private fun RenderDivinationSections(text: String) {
     val accentGold = LocalAccentGold.current
-    val sections = text.split(Regex("(?=【[^】]+】)"))
+    val accentIndigo = LocalAccentIndigo.current
+    val sections = remember(text) { splitDivinationSections(text) }
 
     for (sec in sections) {
-        val trimmed = sec.trim()
-        if (trimmed.isEmpty()) continue
+        val header = sec.header
+        val body = sec.body
+        if (header.isEmpty() && body.isEmpty()) continue
 
-        if (trimmed.startsWith("【理性倡议】")) {
+        if (header == "【理性倡议】") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = accentGold.copy(alpha = 0.12f)),
@@ -459,21 +529,19 @@ private fun RenderDivinationSections(text: String) {
                             fontWeight = FontWeight.Bold,
                             color = accentGold
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = trimmed.removePrefix("【理性倡议】").trim(),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        if (body.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = body,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
         } else {
-            val headerMatch = Regex("^【([^】]+)】").find(trimmed)
-            val header = headerMatch?.value ?: ""
-            val body = if (header.isNotEmpty()) trimmed.removePrefix(header).trim() else trimmed
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -482,7 +550,7 @@ private fun RenderDivinationSections(text: String) {
                 if (header.isNotEmpty()) {
                     val headerColor = when {
                         header.contains("乾坤") || header.contains("玄机") -> accentGold
-                        header.contains("五行") || header.contains("吉言") -> MysticIndigo
+                        header.contains("五行") || header.contains("吉言") -> accentIndigo
                         else -> accentGold
                     }
                     Text(
@@ -493,12 +561,14 @@ private fun RenderDivinationSections(text: String) {
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                 }
-                Text(
-                    text = body,
-                    style = MaterialTheme.typography.bodyMedium,
-                    lineHeight = 22.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                if (body.isNotEmpty()) {
+                    Text(
+                        text = body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        lineHeight = 22.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
     }

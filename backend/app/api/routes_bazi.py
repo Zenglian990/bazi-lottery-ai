@@ -51,6 +51,8 @@ def compute_today_fortune_data(
     gender: Optional[str] = "male",
     apply_eot: Optional[bool] = None,
     is_dst: bool = False,
+    exact_hour: Optional[int] = None,
+    exact_minute: Optional[int] = None,
 ) -> TodayFortuneResponse:
     """计算今日实时流日、黄历财喜神方位及与用户原局的严谨气运共振。"""
     now = datetime.now(CHINA_TZ)
@@ -91,6 +93,8 @@ def compute_today_fortune_data(
                 gender=gender,
                 apply_eot=apply_eot,
                 is_dst=is_dst,
+                exact_hour=exact_hour,
+                exact_minute=exact_minute,
             )
             harmonious, res_level, multiplier = compute_liuri_resonance(
                 day_stem_elem=stem_elem,
@@ -162,6 +166,8 @@ def get_today_fortune(
     user_name: Optional[str] = Query(default=None, max_length=20),
     shichen: Optional[str] = Query(default=None, max_length=16),
     gender: Optional[str] = Query(default="male", max_length=16),
+    exact_hour: Optional[int] = Query(default=None, ge=0, le=23),
+    exact_minute: Optional[int] = Query(default=None, ge=0, le=59),
 ) -> TodayFortuneResponse:
     """获取今日黄历干支、财喜神方位与可选个人流日共振分析。"""
     if longitude is not None and not math.isfinite(longitude):
@@ -177,6 +183,8 @@ def get_today_fortune(
         user_name=user_name,
         shichen=shichen,
         gender=gender,
+        exact_hour=exact_hour,
+        exact_minute=exact_minute,
     )
 
 
@@ -199,6 +207,8 @@ def post_today_fortune(request: Optional[TodayFortuneRequest] = None) -> TodayFo
         gender=req.gender,
         apply_eot=req.apply_eot,
         is_dst=req.is_dst,
+        exact_hour=req.exact_hour,
+        exact_minute=req.exact_minute,
     )
 
 
@@ -220,6 +230,8 @@ def analyze_destiny(request: BaziDestinyRequest) -> BaziDestinyResponse:
             gender=request.gender,
             apply_eot=request.apply_eot,
             is_dst=request.is_dst,
+            exact_hour=request.exact_hour,
+            exact_minute=request.exact_minute,
         )
     except ValueError as exc:
         logger.warning("Invalid Bazi destiny input parameters: %s", str(exc))
@@ -295,6 +307,8 @@ def recommend_tickets(request: BaziRecommendRequest) -> BaziRecommendResponse:
             gender=request.gender,
             apply_eot=request.apply_eot,
             is_dst=request.is_dst,
+            exact_hour=request.exact_hour,
+            exact_minute=request.exact_minute,
         )
         effective_name = request.user_name.strip() if (request.user_name and request.user_name.strip()) else "缘主"
         rec_data = recommend_lottery_tickets(

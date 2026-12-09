@@ -89,16 +89,21 @@ fun StatsScreen(
     isSyncingCloud: Boolean = false,
     lockedPrimary: Set<String> = emptySet(),
     excludedPrimary: Set<String> = emptySet(),
+    lockedSecondary: Set<String> = emptySet(),
+    excludedSecondary: Set<String> = emptySet(),
     onLotterySelected: (LotteryType) -> Unit = {},
     onRefreshStats: () -> Unit,
     onTriggerCloudSync: () -> Unit = {},
     onLockPrimary: (String) -> Unit = {},
     onExcludePrimary: (String) -> Unit = {},
+    onLockSecondary: (String) -> Unit = {},
+    onExcludeSecondary: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val accentGold = LocalAccentGold.current
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) } // 0: 往期开奖明细, 1: 冷热遗漏走势
+    var selectedTrendZoneIndex by rememberSaveable(lotteryType.code) { mutableIntStateOf(0) } // 0: 主区, 1: 蓝/后区
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -275,28 +280,44 @@ fun StatsScreen(
                     )
                 }
             } else {
-                item(key = "trend_ranking") {
-                    TrendStatsCard(stats = stats)
+                val hasSecondary = !stats.stats["secondary"].isNullOrEmpty()
+                val isSecondaryZone = selectedTrendZoneIndex == 1 && hasSecondary
+                val activeZoneMap = stats.stats[if (isSecondaryZone) "secondary" else "primary"].orEmpty()
+                val zoneLabel = when {
+                    !isSecondaryZone -> "主区"
+                    lotteryType == LotteryType.SSQ -> "蓝球"
+                    lotteryType == LotteryType.QXC -> "第七位"
+                    else -> "后区"
                 }
 
-                // 新增：Compose Canvas 主区频次柱状图
-                val primaryMap = stats.stats["primary"].orEmpty()
-                if (primaryMap.isNotEmpty()) {
-                    item(key = "freq_bar_chart") {
+                item(key = "trend_ranking") {
+                    TrendStatsCard(
+                        stats = stats,
+                        selectedZoneIndex = if (isSecondaryZone) 1 else 0,
+                        onZoneIndexChanged = { selectedTrendZoneIndex = it }
+                    )
+                }
+
+                // 联动主区 / 蓝球·后区出号频次柱状图与全号盘遗漏热力矩阵
+                if (activeZoneMap.isNotEmpty()) {
+                    item(key = "freq_bar_chart_${if (isSecondaryZone) "sec" else "pri"}") {
                         FrequencyBarChartCard(
                             lotteryType = lotteryType,
-                            zoneStats = primaryMap
+                            zoneLabel = zoneLabel,
+                            zoneStats = activeZoneMap
                         )
                     }
-                    item(key = "omission_heatmap") {
+                    item(key = "omission_heatmap_${if (isSecondaryZone) "sec" else "pri"}") {
                         OmissionHeatmapCard(
                             lotteryType = lotteryType,
-                            zoneStats = primaryMap,
+                            zoneLabel = zoneLabel,
+                            isSecondaryZone = isSecondaryZone,
+                            zoneStats = activeZoneMap,
                             totalDraws = stats.totalDraws,
-                            lockedPrimary = lockedPrimary,
-                            excludedPrimary = excludedPrimary,
-                            onLockPrimary = onLockPrimary,
-                            onExcludePrimary = onExcludePrimary
+                            lockedBalls = if (isSecondaryZone) lockedSecondary else lockedPrimary,
+                            excludedBalls = if (isSecondaryZone) excludedSecondary else excludedPrimary,
+                            onLockBall = if (isSecondaryZone) onLockSecondary else onLockPrimary,
+                            onExcludeBall = if (isSecondaryZone) onExcludeSecondary else onExcludePrimary
                         )
                     }
                 }
@@ -521,6 +542,7 @@ private fun DrawHistoryCard(draw: DrawItem, lotteryType: LotteryType) {
 @Composable
 private fun FrequencyBarChartCard(
     lotteryType: LotteryType,
+    zoneLabel: String = "主区",
     zoneStats: Map<String, NumberStat>
 ) {
     val accentGold = LocalAccentGold.current
@@ -541,7 +563,7 @@ private fun FrequencyBarChartCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${lotteryType.title} 主区出号频次分布图",
+                    text = "${lotteryType.title} ${zoneLabel}出号频次分布图",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -601,17 +623,19 @@ private fun FrequencyBarChartCard(
 @Composable
 private fun OmissionHeatmapCard(
     lotteryType: LotteryType,
+    zoneLabel: String = "主区",
+    isSecondaryZone: Boolean = false,
     zoneStats: Map<String, NumberStat>,
     totalDraws: Int = 0,
-    lockedPrimary: Set<String> = emptySet(),
-    excludedPrimary: Set<String> = emptySet(),
-    onLockPrimary: (String) -> Unit = {},
-    onExcludePrimary: (String) -> Unit = {}
+    lockedBalls: Set<String> = emptySet(),
+    excludedBalls: Set<String> = emptySet(),
+    onLockBall: (String) -> Unit = {},
+    onExcludeBall: (String) -> Unit = {}
 ) {
     val accentGold = LocalAccentGold.current
     val sortedEntries = zoneStats.entries.sortedBy { it.key.toIntOrNull() ?: 0 }
     val maxDesire = sortedEntries.maxOfOrNull { it.value.desireIndex }?.coerceAtLeast(1f) ?: 1f
-    var selectedEntry by remember { mutableStateOf<Pair<String, NumberStat>?>(null) }
+    var selectedEntry by remember(lotteryType, isSecondaryZone) { mutableStateOf<Pair<String, NumberStat>?>(null) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -622,12 +646,12 @@ private fun OmissionHeatmapCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "${lotteryType.title} 全号盘遗漏热力矩阵",
+                text = "${lotteryType.title} ${zoneLabel}遗漏热力矩阵",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "点击任意号码查详情并一键定胆/杀号 · 琥珀高亮为高欲出度",
+                text = "点击任意${zoneLabel}号码查详情并一键定胆/杀号 · 琥珀高亮为高欲出度",
                 style = MaterialTheme.typography.labelSmall,
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -640,13 +664,16 @@ private fun OmissionHeatmapCard(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 sortedEntries.forEach { (numStr, stat) ->
-                    val normalizedBall = if (lotteryType.primaryRange.last > 9) {
+                    val normalizedBall = if (isSecondaryZone) {
+                        val n = numStr.toIntOrNull()
+                        if (n != null) String.format(java.util.Locale.US, "%02d", n) else numStr.padStart(2, '0')
+                    } else if (lotteryType.primaryRange.last > 9) {
                         numStr.padStart(2, '0')
                     } else {
                         numStr.toIntOrNull()?.toString() ?: numStr
                     }
-                    val isLocked = normalizedBall in lockedPrimary
-                    val isExcluded = normalizedBall in excludedPrimary
+                    val isLocked = normalizedBall in lockedBalls
+                    val isExcluded = normalizedBall in excludedBalls
                     val heat = (stat.desireIndex / maxDesire).coerceIn(0f, 1f)
                     val bgColor = when {
                         isLocked -> FortuneGold
@@ -709,8 +736,13 @@ private fun OmissionHeatmapCard(
     selectedEntry?.let { (ballStr, stat) ->
         val numInt = ballStr.toIntOrNull() ?: 0
         val wuxing = BaziEngine.getHetuElementZh(numInt)
-        val isLocked = ballStr in lockedPrimary
-        val isExcluded = ballStr in excludedPrimary
+        val isLocked = ballStr in lockedBalls
+        val isExcluded = ballStr in excludedBalls
+        val ballColorType = when {
+            !isSecondaryZone -> BallColorType.RED
+            lotteryType == LotteryType.QXC -> BallColorType.GOLD
+            else -> BallColorType.BLUE
+        }
         val statusLabel = when {
             stat.isHot -> "热号（近期高频）"
             stat.isCold -> "冷号（近期低频）"
@@ -733,14 +765,14 @@ private fun OmissionHeatmapCard(
                 ) {
                     LotteryBall(
                         number = ballStr,
-                        colorType = BallColorType.RED,
+                        colorType = ballColorType,
                         wuxingElement = wuxing,
                         size = 38.dp,
                         animate = false
                     )
                     Column {
                         Text(
-                            text = "${lotteryType.title} 主区号码 $ballStr",
+                            text = "${lotteryType.title} ${zoneLabel}号码 $ballStr",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -783,7 +815,7 @@ private fun OmissionHeatmapCard(
                     ) {
                         Button(
                             onClick = {
-                                onLockPrimary(ballStr)
+                                onLockBall(ballStr)
                                 selectedEntry = null
                             },
                             modifier = Modifier.weight(1f),
@@ -796,7 +828,7 @@ private fun OmissionHeatmapCard(
                         }
                         OutlinedButton(
                             onClick = {
-                                onExcludePrimary(ballStr)
+                                onExcludeBall(ballStr)
                                 selectedEntry = null
                             },
                             modifier = Modifier.weight(1f),

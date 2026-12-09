@@ -515,6 +515,15 @@ def _sample_zone_numbers(
 
     if sorted_output:
         chosen.sort()
+    elif locked_nums and len(chosen) > 1:
+        # 位置型彩种（福彩3D/七星彩）定胆不应锁死在百位/前几位，按当前随机源打散位置
+        if single_det_mode:
+            shuffle_rng = random.Random(20260519 + required_count * 97 + sum(chosen) * 13)
+            shuffle_rng.shuffle(chosen)
+        elif deterministic and rng is not None:
+            rng.shuffle(chosen)
+        else:
+            random.shuffle(chosen)
     return chosen
 
 
@@ -791,13 +800,37 @@ def recommend_lottery_tickets(
         for p_comb in p_iter:
             if len(recommendations) >= count:
                 break
-            cand_p = list(p_locked) + list(p_comb)
+            base_p = list(p_locked) + list(p_comb)
             if p_rule.sorted:
-                cand_p.sort()
-            for cand_s in s_fallback_list:
+                base_p.sort()
+                p_candidates = [base_p]
+            elif p_locked and len(base_p) > 1:
+                # 位置型彩种先循环左移轮换再补充不同排列，避免窄空间少注且胆码不恒定首位
+                seen_perms = set()
+                p_candidates = []
+                n_p = len(base_p)
+                for shift in range(n_p):
+                    rot = tuple(base_p[shift:] + base_p[:shift])
+                    if rot not in seen_perms:
+                        seen_perms.add(rot)
+                        p_candidates.append(list(rot))
+                max_perms = max(count * 2, 16)
+                for perm in itertools.permutations(base_p):
+                    if len(p_candidates) >= max_perms:
+                        break
+                    if perm not in seen_perms:
+                        seen_perms.add(perm)
+                        p_candidates.append(list(perm))
+            else:
+                p_candidates = [base_p]
+
+            for cand_p in p_candidates:
                 if len(recommendations) >= count:
                     break
-                _append_ticket(cand_p, cand_s)
+                for cand_s in s_fallback_list:
+                    if len(recommendations) >= count:
+                        break
+                    _append_ticket(cand_p, cand_s)
 
     effective_name = user_name.strip() if (user_name and user_name.strip()) else "缘主"
     lines = [f"【曾练彩票助手 - {effective_name}专属吉祥票】"]
